@@ -2,7 +2,74 @@
 
 namespace App\Services;
 
+use App\Models\StoredFile;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
+
 /**
- * Stores an uploaded file and records it. Stub: implemented in piece P1.
+ * Stores an uploaded file and records it.
  */
-class FileUploader {}
+class FileUploader
+{
+    private const MAX_NAME_LENGTH = 255;
+
+    /**
+     * Streams the (already validated) file to storage, then inserts its row.
+     * If the insert fails, the object is removed again and the error is rethrown.
+     *
+     * @throws Throwable
+     */
+    public function upload(UploadedFile $upload): StoredFile
+    {
+        $mimeType = (string) $upload->getMimeType();
+
+        $file = new StoredFile([
+            'uuid' => (string) Str::uuid(),
+            'original_name' => $this->originalName($upload),
+            'mime_type' => $mimeType,
+            // From the content, not the client's file name.
+            'extension' => (string) $upload->guessExtension(),
+            'size_bytes' => (int) $upload->getSize(),
+        ]);
+
+        $disk = Storage::disk(config()->string('files.disk'));
+        $key = $file->storageKey();
+
+        // putFileAs() reads the file as a stream.
+        if ($disk->putFileAs(dirname($key), $upload, basename($key), ['ContentType' => $mimeType]) === false) {
+            throw new RuntimeException("Could not store object [{$key}].");
+        }
+
+        try {
+            $file->saveOrFail();
+        } catch (Throwable $e) {
+            // A failed cleanup is only reported, so it does not hide the original error.
+            rescue(fn () => $disk->delete($key));
+
+            throw $e;
+        }
+
+        return $file;
+    }
+
+    /**
+     * The client's file name, made safe to store: valid UTF-8 that fits the column.
+     */
+    private function originalName(UploadedFile $upload): string
+    {
+        $name = mb_scrub($upload->getClientOriginalName(), 'UTF-8');
+
+        if (mb_strlen($name) <= self::MAX_NAME_LENGTH) {
+            return $name;
+        }
+
+        // Shorten the base name and keep the extension.
+        $extension = mb_substr(pathinfo($name, PATHINFO_EXTENSION), 0, 10);
+        $suffix = $extension === '' ? '' : ".{$extension}";
+
+        return mb_substr($name, 0, self::MAX_NAME_LENGTH - mb_strlen($suffix)).$suffix;
+    }
+}
