@@ -15,8 +15,10 @@
 set -euo pipefail
 
 PROJECT=file-retention
-IMAGE=file-retention-dev
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Tagged by the image's inputs: a changed Dockerfile or php.ini gets a new image,
+# and worktrees with different versions do not overwrite each other's.
+IMAGE="$PROJECT-dev:$(cat "$DIR/Dockerfile" "$DIR/docker/php/app.ini" | cksum | cut -d' ' -f1)"
 
 usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 64; }
 die() { echo "bin/check: $*" >&2; exit 1; }
@@ -71,13 +73,14 @@ use_infra() {
 
     PHP_ARGS+=(
         --network "${PROJECT}_default"
-        -e DB_HOST=mysql -e DB_PORT=3306 -e DB_DATABASE="test_$ID"
+        -e DB_CONNECTION=mysql -e DB_HOST=mysql -e DB_PORT=3306 -e DB_DATABASE="test_$ID"
         -e DB_USERNAME=root -e DB_PASSWORD="$db_password"
         -e RABBITMQ_HOST=rabbitmq -e RABBITMQ_PORT=5672
         -e RABBITMQ_USER="$(env_of "$rabbitmq" RABBITMQ_DEFAULT_USER)"
         -e RABBITMQ_PASSWORD="$(env_of "$rabbitmq" RABBITMQ_DEFAULT_PASS)"
         -e RABBITMQ_VHOST="$(env_of "$rabbitmq" RABBITMQ_DEFAULT_VHOST)"
         -e RABBITMQ_EXCHANGE="notifications_$ID" -e RABBITMQ_QUEUE="email_notifications_$ID"
+        -e FILESYSTEM_DISK=s3 -e FILES_DISK=s3
         -e AWS_ENDPOINT=http://minio:9000 -e AWS_BUCKET="test-$ID"
         -e AWS_ACCESS_KEY_ID="$(env_of "$minio" MINIO_ROOT_USER)"
         -e AWS_SECRET_ACCESS_KEY="$(env_of "$minio" MINIO_ROOT_PASSWORD)"

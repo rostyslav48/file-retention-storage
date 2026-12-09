@@ -1,7 +1,10 @@
 # ---- PHP runtime shared by all PHP stages ------------------------------------
 FROM php:8.3-fpm AS base
 
-RUN docker-php-ext-install -j"$(nproc)" pdo_mysql sockets bcmath pcntl opcache
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libicu-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql sockets bcmath pcntl opcache intl
 
 COPY docker/php/app.ini /usr/local/etc/php/conf.d/zz-app.ini
 
