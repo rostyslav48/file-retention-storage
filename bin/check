@@ -49,7 +49,7 @@ service() {
         --filter "label=com.docker.compose.service=$1" \
         --filter health=healthy | head -n 1)"
     [ -n "$container" ] || die "service '$1' is not running/healthy. Start the shared infra with:
-  docker compose up -d --wait mysql rabbitmq minio"
+  [ -f .env ] || cp .env.example .env; docker compose up -d --wait mysql rabbitmq minio"
     echo "$container"
 }
 
