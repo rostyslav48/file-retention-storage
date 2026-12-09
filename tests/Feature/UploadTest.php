@@ -16,6 +16,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
+use ZipArchive;
 
 class UploadTest extends TestCase
 {
@@ -70,6 +71,114 @@ class UploadTest extends TestCase
             file_get_contents($this->fixturePath($fixture)),
             Storage::disk('s3')->get($file->storageKey()),
         );
+    }
+
+    /**
+     * Valid packages whose entry order makes libmagic report something other than DOCX.
+     *
+     * @return array<string, array{list<string>}>
+     */
+    public static function unusualDocxLayouts(): array
+    {
+        return [
+            'customXml first' => [['customXml/item1.xml', '[Content_Types].xml', '_rels/.rels', 'word/document.xml']],
+            'customXml third' => [['[Content_Types].xml', '_rels/.rels', 'customXml/item1.xml', 'word/document.xml']],
+            'directory entries' => [['[Content_Types].xml', '_rels/', '_rels/.rels', 'docProps/', 'docProps/app.xml', 'word/', 'word/document.xml']],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $entries
+     */
+    #[DataProvider('unusualDocxLayouts')]
+    public function test_it_stores_a_docx_with_an_unusual_entry_order(array $entries): void
+    {
+        $parts = [];
+
+        foreach ($entries as $entry) {
+            $parts[$entry] = match ($entry) {
+                '[Content_Types].xml' => $this->contentTypes('wordprocessingml.document.main'),
+                default => '<?xml version="1.0"?><root/>',
+            };
+        }
+
+        $this->upload($this->zip($parts, 'report.docx'))
+            ->assertCreated()
+            ->assertJsonPath('data.mime_type', self::DOCX_MIME);
+
+        $file = StoredFile::query()->sole();
+
+        $this->assertSame('docx', $file->extension);
+        $this->assertSame(self::DOCX_MIME, $file->mime_type);
+        Storage::disk('s3')->assertExists("files/{$file->uuid}.docx");
+    }
+
+    /**
+     * @return array<string, array{array<string, string>}>
+     */
+    public static function zipsThatAreNotDocx(): array
+    {
+        $word = self::contentTypes('wordprocessingml.document.main');
+        $sheet = self::contentTypes('spreadsheetml.sheet.main');
+        $slides = self::contentTypes('presentationml.presentation.main');
+
+        return [
+            'plain zip' => [['notes.txt' => 'text']],
+            'xlsx' => [['[Content_Types].xml' => $sheet, 'xl/workbook.xml' => '<workbook/>']],
+            'pptx' => [['[Content_Types].xml' => $slides, 'ppt/presentation.xml' => '<presentation/>']],
+            'only word/evil.exe' => [['word/evil.exe' => 'MZ']],
+            'no content types' => [['word/document.xml' => '<document/>']],
+            'no main part' => [['[Content_Types].xml' => $word, 'word/evil.exe' => 'MZ']],
+            'wrong content type' => [['[Content_Types].xml' => $sheet, 'word/document.xml' => '<document/>']],
+            'content type only in a comment' => [[
+                '[Content_Types].xml' => "<Types><!-- {$word} --></Types>",
+                'word/document.xml' => '<document/>',
+            ]],
+            'malformed content types' => [['[Content_Types].xml' => '<Types', 'word/document.xml' => '<document/>']],
+            'empty content types' => [['[Content_Types].xml' => '', 'word/document.xml' => '<document/>']],
+            'content types with a DTD' => [[
+                '[Content_Types].xml' => str_replace('<Types', '<!DOCTYPE Types [<!ENTITY a "a">]><Types', $word),
+                'word/document.xml' => '<document/>',
+            ]],
+            // Compresses to a few KB; only the first MB may ever be inflated.
+            'oversized content types' => [[
+                '[Content_Types].xml' => $word.str_repeat(' ', 5 * 1024 * 1024),
+                'word/document.xml' => '<document/>',
+            ]],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $parts
+     */
+    #[DataProvider('zipsThatAreNotDocx')]
+    public function test_it_rejects_a_zip_that_is_not_a_docx(array $parts): void
+    {
+        $this->upload($this->zip($parts, 'fake.docx'))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['file' => 'Only PDF and DOCX files are allowed.']);
+
+        $this->assertNothingStored();
+    }
+
+    public function test_it_rejects_a_damaged_zip(): void
+    {
+        $content = substr((string) file_get_contents($this->fixturePath('sample.docx')), 0, 200);
+
+        $this->upload(UploadedFile::fake()->createWithContent('broken.docx', $content))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['file' => 'Only PDF and DOCX files are allowed.']);
+
+        $this->assertNothingStored();
+    }
+
+    public function test_it_rejects_a_php_file_name(): void
+    {
+        $this->upload($this->fixture('sample.pdf', 'shell.php'))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('file');
+
+        $this->assertNothingStored();
     }
 
     public function test_the_stored_extension_comes_from_the_content_not_the_name(): void
@@ -240,6 +349,37 @@ class UploadTest extends TestCase
     private function upload(UploadedFile $file): TestResponse
     {
         return $this->post(route('files.store'), ['file' => $file], ['Accept' => 'application/json']);
+    }
+
+    private static function contentTypes(string $mainType): string
+    {
+        return '<?xml version="1.0" encoding="UTF-8"?>'
+            .'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            .'<Default Extension="xml" ContentType="application/xml"/>'
+            .'<Override PartName="/main.xml" ContentType="application/vnd.openxmlformats-officedocument.'.$mainType.'+xml"/>'
+            .'</Types>';
+    }
+
+    /**
+     * A zip with the given entries, in order. Names ending in "/" become directory entries.
+     *
+     * @param  array<string, string>  $parts
+     */
+    private function zip(array $parts, string $name): UploadedFile
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'upload');
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path, ZipArchive::OVERWRITE));
+
+        foreach ($parts as $entry => $content) {
+            str_ends_with($entry, '/')
+                ? $zip->addEmptyDir(rtrim($entry, '/'))
+                : $zip->addFromString($entry, $content);
+        }
+
+        $this->assertTrue($zip->close());
+
+        return new UploadedFile($path, $name, test: true);
     }
 
     /** A real file from tests/Fixtures, so the type is detected from its content. */

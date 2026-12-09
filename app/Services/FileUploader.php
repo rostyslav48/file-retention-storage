@@ -6,6 +6,7 @@ use App\Models\StoredFile;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
@@ -16,6 +17,8 @@ class FileUploader
 {
     private const MAX_NAME_LENGTH = 255;
 
+    public function __construct(private readonly FileTypeDetector $detector) {}
+
     /**
      * Streams the (already validated) file to storage, then inserts its row.
      * If the insert fails, the object is removed again and the error is rethrown.
@@ -24,14 +27,15 @@ class FileUploader
      */
     public function upload(UploadedFile $upload): StoredFile
     {
-        $mimeType = (string) $upload->getMimeType();
+        // From the content, not the client's file name.
+        $type = $this->detector->detect($upload)
+            ?? throw new InvalidArgumentException('Unsupported file type.');
 
         $file = new StoredFile([
             'uuid' => (string) Str::uuid(),
             'original_name' => $this->originalName($upload),
-            'mime_type' => $mimeType,
-            // From the content, not the client's file name.
-            'extension' => (string) $upload->guessExtension(),
+            'mime_type' => $type->mimeType(),
+            'extension' => $type->value,
             'size_bytes' => (int) $upload->getSize(),
         ]);
 
@@ -39,7 +43,7 @@ class FileUploader
         $key = $file->storageKey();
 
         // putFileAs() reads the file as a stream.
-        if ($disk->putFileAs(dirname($key), $upload, basename($key), ['ContentType' => $mimeType]) === false) {
+        if ($disk->putFileAs(dirname($key), $upload, basename($key), ['ContentType' => $type->mimeType()]) === false) {
             throw new RuntimeException("Could not store object [{$key}].");
         }
 

@@ -2,7 +2,11 @@
 
 namespace App\Http\Requests;
 
+use App\Services\FileTypeDetector;
+use Closure;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Number;
 
 /**
@@ -11,12 +15,19 @@ use Illuminate\Support\Number;
 class StoreFileRequest extends FormRequest
 {
     /**
-     * @return array<string, list<string>>
+     * @return array<string, list<string|ValidationRule|Closure>>
      */
-    public function rules(): array
+    public function rules(FileTypeDetector $detector): array
     {
+        $type = function (string $attribute, mixed $value, Closure $fail) use ($detector): void {
+            if (! $value instanceof UploadedFile || $detector->detect($value) === null) {
+                $fail('Only PDF and DOCX files are allowed.');
+            }
+        };
+
+        // The size comes first, so an oversize file is never opened.
         return [
-            'file' => ['bail', 'required', 'file', 'mimes:pdf,docx', 'max:'.config()->integer('files.max_size_kb')],
+            'file' => ['bail', 'required', 'file', 'max:'.config()->integer('files.max_size_kb'), $type],
         ];
     }
 
@@ -29,7 +40,6 @@ class StoreFileRequest extends FormRequest
 
         return [
             'file.required' => 'Choose a file to upload.',
-            'file.mimes' => 'Only PDF and DOCX files are allowed.',
             'file.max' => "The file must not be larger than {$maxSize}.",
         ];
     }
