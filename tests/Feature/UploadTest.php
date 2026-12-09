@@ -130,16 +130,8 @@ class UploadTest extends TestCase
             'no content types' => [['word/document.xml' => '<document/>']],
             'no main part' => [['[Content_Types].xml' => $word, 'word/evil.exe' => 'MZ']],
             'wrong content type' => [['[Content_Types].xml' => $sheet, 'word/document.xml' => '<document/>']],
-            'content type only in a comment' => [[
-                '[Content_Types].xml' => "<Types><!-- {$word} --></Types>",
-                'word/document.xml' => '<document/>',
-            ]],
             'malformed content types' => [['[Content_Types].xml' => '<Types', 'word/document.xml' => '<document/>']],
             'empty content types' => [['[Content_Types].xml' => '', 'word/document.xml' => '<document/>']],
-            'content types with a DTD' => [[
-                '[Content_Types].xml' => str_replace('<Types', '<!DOCTYPE Types [<!ENTITY a "a">]><Types', $word),
-                'word/document.xml' => '<document/>',
-            ]],
             // Compresses to a few KB; only the first 64 KB may ever be inflated.
             'oversized content types' => [[
                 '[Content_Types].xml' => $word.str_repeat(' ', 5 * 1024 * 1024),
@@ -161,11 +153,27 @@ class UploadTest extends TestCase
         $this->assertNothingStored();
     }
 
-    public function test_it_rejects_an_attribute_flood_without_parsing_it(): void
+    /**
+     * Content types that take an XML parser many seconds.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function slowToParseContentTypes(): array
     {
-        // libxml needs over 30 s for these. The Word content type is declared, so only the size limit rejects it.
         $attributes = implode(' ', array_map(fn (int $i): string => 'a'.dechex($i).'=""', range(0, 99999)));
-        $contentTypes = str_replace('<Types', "<Types {$attributes}", self::contentTypes('wordprocessingml.document.main'));
+        $defaults = implode(' ', array_map(fn (int $i): string => 'a'.dechex($i).' CDATA ""', range(0, 3299)));
+
+        return [
+            // Declares the Word type, so only the size limit rejects it.
+            'attribute flood' => [str_replace('<Types', "<Types {$attributes}", self::contentTypes('wordprocessingml.document.main'))],
+            // Under the size limit.
+            'DTD default attributes' => ["<!DOCTYPE T [<!ATTLIST e {$defaults}>]><T>".str_repeat('<e/>', 4000).'</T>'],
+        ];
+    }
+
+    #[DataProvider('slowToParseContentTypes')]
+    public function test_it_rejects_slow_to_parse_content_types_quickly(string $contentTypes): void
+    {
         $file = $this->zip(['[Content_Types].xml' => $contentTypes, 'word/document.xml' => '<document/>'], 'flood.docx');
 
         $start = microtime(true);
@@ -176,6 +184,57 @@ class UploadTest extends TestCase
 
         $this->assertLessThan(5, microtime(true) - $start);
         $this->assertNothingStored();
+    }
+
+    public function test_it_rejects_a_zip_with_too_many_colliding_entry_names(): void
+    {
+        $parts = [
+            '[Content_Types].xml' => self::contentTypes('wordprocessingml.document.main'),
+            'word/document.xml' => '<document/>',
+        ];
+
+        // "Ab" and "BA" have the same hash in libzip, so all these names collide.
+        for ($i = 0; $i < 4096; $i++) {
+            $parts[strtr(sprintf('%012b', $i), ['0' => 'Ab', '1' => 'BA'])] = '';
+        }
+
+        $this->upload($this->zip($parts, 'collisions.docx'))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['file' => 'Only PDF and DOCX files are allowed.']);
+
+        $this->assertNothingStored();
+    }
+
+    /**
+     * @return array<string, array{int, int}>
+     */
+    public static function entryCounts(): array
+    {
+        return ['at the limit' => [4096, 201], 'over the limit' => [4097, 422]];
+    }
+
+    #[DataProvider('entryCounts')]
+    public function test_it_limits_zip_entries_counting_signatures_split_between_reads(int $count, int $status): void
+    {
+        $parts = [
+            'padding' => '',
+            '[Content_Types].xml' => self::contentTypes('wordprocessingml.document.main'),
+            'word/document.xml' => '<document/>',
+        ];
+
+        for ($i = count($parts); $i < $count; $i++) {
+            $parts["word/{$i}.xml"] = '';
+        }
+
+        // Pad so that the first central directory signature is split between two 64 KB reads.
+        $offset = fn (UploadedFile $zip): int => (int) strpos((string) file_get_contents($zip->getPathname()), "PK\x01\x02") % 65536;
+        $unpadded = $offset($this->zip($parts, 'many.docx', stored: 'padding'));
+        $parts['padding'] = str_repeat(' ', (65534 - $unpadded + 65536) % 65536);
+        $file = $this->zip($parts, 'many.docx', stored: 'padding');
+
+        $this->assertSame(65534, $offset($file));
+
+        $this->upload($file)->assertStatus($status);
     }
 
     public function test_it_rejects_a_damaged_zip(): void
@@ -381,8 +440,9 @@ class UploadTest extends TestCase
      * A zip with the given entries, in order. Names ending in "/" become directory entries.
      *
      * @param  array<string, string>  $parts
+     * @param  string|null  $stored  an entry to leave uncompressed
      */
-    private function zip(array $parts, string $name): UploadedFile
+    private function zip(array $parts, string $name, ?string $stored = null): UploadedFile
     {
         $path = (string) tempnam(sys_get_temp_dir(), 'upload');
         $zip = new ZipArchive;
@@ -392,6 +452,10 @@ class UploadTest extends TestCase
             str_ends_with($entry, '/')
                 ? $zip->addEmptyDir(rtrim($entry, '/'))
                 : $zip->addFromString($entry, $content);
+        }
+
+        if ($stored !== null) {
+            $zip->setCompressionName($stored, ZipArchive::CM_STORE);
         }
 
         $this->assertTrue($zip->close());

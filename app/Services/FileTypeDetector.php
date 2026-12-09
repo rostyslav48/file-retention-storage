@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Enums\FileType;
-use DOMDocument;
 use Illuminate\Http\UploadedFile;
 use ZipArchive;
 
@@ -12,6 +11,8 @@ use ZipArchive;
  *
  * DOCX packages are inspected directly: libmagic guesses them from the order of
  * the zip entries, so it misses valid documents and accepts unrelated zips.
+ * Uploads are hostile input, so nothing here parses XML and the zip is bounded
+ * before libzip reads it.
  */
 class FileTypeDetector
 {
@@ -19,14 +20,19 @@ class FileTypeDetector
 
     private const ZIP_SIGNATURE = "PK\x03\x04";
 
+    private const ZIP_DIRECTORY_SIGNATURE = "PK\x01\x02";
+
+    /**
+     * Real documents have tens of entries, rarely hundreds. libzip takes quadratic time
+     * to open an archive whose entry names have colliding hashes.
+     */
+    private const MAX_ZIP_ENTRIES = 4096;
+
     private const DOCX_MAIN_PART = 'word/document.xml';
 
     private const DOCX_MAIN_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
 
-    /**
-     * Real ones are a few KB. The limit protects against zip bombs, and bounds parse time:
-     * libxml is quadratic in the number of attributes of an element.
-     */
+    /** Real ones are a few KB. The limit protects against zip bombs. */
     private const MAX_CONTENT_TYPES_BYTES = 64 * 1024;
 
     /**
@@ -52,6 +58,10 @@ class FileTypeDetector
             return false;
         }
 
+        if ($this->hasTooManyEntries($path)) {
+            return false;
+        }
+
         $zip = new ZipArchive;
 
         if ($zip->open($path, ZipArchive::RDONLY) !== true) {
@@ -68,35 +78,39 @@ class FileTypeDetector
             $contentTypes = @$zip->getFromName('[Content_Types].xml', self::MAX_CONTENT_TYPES_BYTES + 1);
 
             return is_string($contentTypes)
-                && $contentTypes !== ''
                 && strlen($contentTypes) <= self::MAX_CONTENT_TYPES_BYTES
-                && $this->declaresWordDocument($contentTypes);
+                && str_contains($contentTypes, self::DOCX_MAIN_CONTENT_TYPE);
         } finally {
             $zip->close();
         }
     }
 
-    private function declaresWordDocument(string $contentTypes): bool
+    /**
+     * Counts the central directory headers actually present in the file, because the
+     * entry count declared at the end of a zip can be forged.
+     */
+    private function hasTooManyEntries(string $path): bool
     {
-        $xml = new DOMDocument;
-        $previous = libxml_use_internal_errors(true);
+        $stream = fopen($path, 'rb');
+
+        if ($stream === false) {
+            return true;
+        }
 
         try {
-            // Entities are not substituted and nothing is fetched. A DTD is not allowed in a package.
-            if (! $xml->loadXML($contentTypes, LIBXML_NONET) || $xml->doctype !== null) {
-                return false;
+            $count = 0;
+            $tail = '';
+
+            while ($count <= self::MAX_ZIP_ENTRIES && ($read = fread($stream, 65536)) !== false && $read !== '') {
+                // Keep the last 3 bytes to find a signature split between two reads.
+                $chunk = $tail.$read;
+                $count += substr_count($chunk, self::ZIP_DIRECTORY_SIGNATURE);
+                $tail = substr($chunk, -(strlen(self::ZIP_DIRECTORY_SIGNATURE) - 1));
             }
+
+            return $count > self::MAX_ZIP_ENTRIES;
         } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
+            fclose($stream);
         }
-
-        foreach ($xml->getElementsByTagName('*') as $element) {
-            if ($element->getAttribute('ContentType') === self::DOCX_MAIN_CONTENT_TYPE) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
