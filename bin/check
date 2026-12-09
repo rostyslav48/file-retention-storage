@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Run quality checks for this checkout in a throwaway container, isolated by <id>.
+#
+#   bin/check <id>                  Pint (--test) + Larastan + PHPUnit
+#   bin/check <id> pint             Pint, check only
+#   bin/check <id> fix              Pint, apply fixes
+#   bin/check <id> stan             Larastan
+#   bin/check <id> test [args...]   PHPUnit, e.g. bin/check p1 test --filter=Upload
+#   bin/check <id> assets           npm ci + vite build
+#   bin/check <id> run <cmd...>     any command, e.g. bin/check p1 run php artisan route:list
+#
+# <id> selects DB test_<id>, RabbitMQ exchange/queue notifications_<id> /
+# email_notifications_<id> and bucket test-<id>. Tests use the already running
+# Compose infrastructure (mysql, rabbitmq, minio); nothing is started or published.
+set -euo pipefail
+
+PROJECT=file-retention
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Tagged by the image's inputs: a changed Dockerfile or php.ini gets a new image,
+# and worktrees with different versions do not overwrite each other's.
+IMAGE="$PROJECT-dev:$(cat "$DIR/Dockerfile" "$DIR/docker/php/app.ini" | cksum | cut -d' ' -f1)"
+
+usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 64; }
+die() { echo "bin/check: $*" >&2; exit 1; }
+
+[ $# -ge 1 ] || usage
+ID="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+[[ "$ID" =~ ^[a-z0-9]+$ ]] || die "id must be alphanumeric, got '$1'"
+shift
+CMD="${1:-all}"
+[ $# -eq 0 ] || shift
+
+BASE_ARGS=(--rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$DIR:/var/www/html" -w /var/www/html)
+
+if [ "$CMD" = assets ]; then
+    exec docker run "${BASE_ARGS[@]}" node:22-alpine sh -c 'npm ci --no-audit --no-fund && npm run build'
+fi
+
+docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build --target dev -t "$IMAGE" "$DIR"
+
+PHP_ARGS=("${BASE_ARGS[@]}" -v "$PROJECT-composer-cache:/composer-cache")
+
+if [ ! -f "$DIR/vendor/autoload.php" ] || [ "$DIR/composer.lock" -nt "$DIR/vendor/composer/installed.json" ]; then
+    docker run "${PHP_ARGS[@]}" "$IMAGE" composer install --no-interaction --no-progress
+fi
+
+service() {
+    local container
+    container="$(docker ps -q \
+        --filter "label=com.docker.compose.project=$PROJECT" \
+        --filter "label=com.docker.compose.service=$1" \
+        --filter health=healthy | head -n 1)"
+    [ -n "$container" ] || die "service '$1' is not running/healthy. Start the shared infra with:
+  [ -f .env ] || cp .env.example .env; docker compose up -d --wait mysql rabbitmq minio"
+    echo "$container"
+}
+
+env_of() { docker exec "$1" printenv "$2"; }
+
+# Create this id's database and bucket, and point the container at the shared infra.
+use_infra() {
+    local mysql rabbitmq minio db_password
+    mysql="$(service mysql)"
+    rabbitmq="$(service rabbitmq)"
+    minio="$(service minio)"
+    db_password="$(env_of "$mysql" MYSQL_ROOT_PASSWORD)"
+
+    docker exec -e MYSQL_PWD="$db_password" "$mysql" \
+        mysql -uroot -e "CREATE DATABASE IF NOT EXISTS test_$ID"
+    docker exec "$minio" sh -c \
+        'mc alias set check http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mb --ignore-existing "check/$1" >/dev/null' \
+        sh "test-$ID"
+
+    PHP_ARGS+=(
+        --network "${PROJECT}_default"
+        -e DB_CONNECTION=mysql -e DB_HOST=mysql -e DB_PORT=3306 -e DB_DATABASE="test_$ID"
+        -e DB_USERNAME=root -e DB_PASSWORD="$db_password"
+        -e RABBITMQ_HOST=rabbitmq -e RABBITMQ_PORT=5672
+        -e RABBITMQ_USER="$(env_of "$rabbitmq" RABBITMQ_DEFAULT_USER)"
+        -e RABBITMQ_PASSWORD="$(env_of "$rabbitmq" RABBITMQ_DEFAULT_PASS)"
+        -e RABBITMQ_VHOST="$(env_of "$rabbitmq" RABBITMQ_DEFAULT_VHOST)"
+        -e RABBITMQ_EXCHANGE="notifications_$ID" -e RABBITMQ_QUEUE="email_notifications_$ID"
+        -e FILESYSTEM_DISK=s3 -e FILES_DISK=s3
+        -e AWS_ENDPOINT=http://minio:9000 -e AWS_BUCKET="test-$ID"
+        -e AWS_ACCESS_KEY_ID="$(env_of "$minio" MINIO_ROOT_USER)"
+        -e AWS_SECRET_ACCESS_KEY="$(env_of "$minio" MINIO_ROOT_PASSWORD)"
+    )
+}
+
+php_run() { docker run "${PHP_ARGS[@]}" "$IMAGE" "$@"; }
+
+pint() { php_run vendor/bin/pint --test; }
+stan() { php_run vendor/bin/phpstan analyse --memory-limit=1G --no-progress; }
+tests() { php_run vendor/bin/phpunit "$@"; }
+
+case "$CMD" in
+    all)
+        echo "== Pint"; pint
+        echo "== Larastan"; stan
+        echo "== PHPUnit"; use_infra; tests
+        ;;
+    pint) pint ;;
+    fix) php_run vendor/bin/pint ;;
+    stan) stan ;;
+    test) use_infra; tests "$@" ;;
+    run) [ $# -gt 0 ] || usage; use_infra; php_run "$@" ;;
+    *) usage ;;
+esac
