@@ -1,0 +1,16 @@
+#drop-zone {
+    border-style: dashed !important;
+    cursor: pointer;
+}
+
+#drop-zone:hover,
+#drop-zone.is-dragover {
+    border-color: var(--bs-primary) !important;
+    background-color: var(--bs-primary-bg-subtle) !important;
+}
+
+/* The input is visually hidden, so show its keyboard focus on the drop zone. */
+#drop-zone:has(+ #file-input:focus-visible) {
+    outline: 3px solid var(--bs-primary);
+    outline-offset: 2px;
+}
