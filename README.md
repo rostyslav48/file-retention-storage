@@ -1,0 +1,214 @@
+# File Storage with limited retention
+
+A Laravel application that stores PDF and DOCX files for 24 hours.
+
+- Asynchronous upload (multi-select and drag-and-drop, per-file progress), up to 10 MB per file.
+- A management page to list, download and delete files.
+- Files are deleted automatically 24 hours after upload.
+- Every deletion, manual or automatic, publishes an "email notification" message to RabbitMQ,
+  addressed to `FILES_NOTIFY_EMAIL`. Sending the actual email is out of scope.
+
+Stack: PHP 8.3, Laravel 12, MySQL 8.4, RabbitMQ 3, MinIO (S3-compatible storage), Bootstrap 5, jQuery,
+Docker Compose.
+
+## Requirements
+
+- Docker with Docker Compose v2. PHP, Composer and Node are **not** needed on the host.
+- Free ports 8080, 9000, 9001 and 15672 (see [Configuration](#configuration) to change them).
+
+## Setup
+
+```bash
+git clone <repository-url> file-retention-storage
+cd file-retention-storage
+cp .env.example .env
+docker compose up -d --build
+```
+
+The first build takes a few minutes. Database migrations run automatically when the `app` container
+starts, and the storage bucket is created by the one-shot `minio-init` service.
+
+Check that everything is up (all services `healthy`):
+
+```bash
+docker compose ps
+```
+
+To run migrations by hand: `docker compose exec app php artisan migrate --force`.
+
+## URLs
+
+| What | URL | Login |
+|---|---|---|
+| Upload page | http://localhost:8080 | none |
+| File management | http://localhost:8080/files | none |
+| RabbitMQ management UI | http://localhost:15672 | `app` / `secret` |
+| MinIO console | http://localhost:9001 | `minioadmin` / `minioadmin` |
+
+## Inspecting notification messages
+
+The exchange `notifications` and the queue `email_notifications` are declared on the first publish,
+so the queue appears after the first file deletion. Nothing consumes it, so messages accumulate there.
+
+In the RabbitMQ UI: **Queues and Streams** → `email_notifications` → **Get messages** (keep the ack mode
+"Nack message requeue true" to leave them in the queue).
+
+Or from the command line:
+
+```bash
+docker compose exec rabbitmq rabbitmqadmin --username=app --password=secret \
+  get queue=email_notifications ackmode=ack_requeue_true count=10
+```
+
+A message (`content_type: application/json`, persistent, AMQP `message_id` equal to the payload's):
+
+```json
+{
+  "message_id": "9b2f6c1e-…",
+  "type": "file.deleted",
+  "occurred_at": "2026-01-01T12:00:00+00:00",
+  "to": "admin@example.com",
+  "subject": "File \"report.pdf\" was deleted",
+  "body": "…",
+  "file": {
+    "uuid": "…",
+    "original_name": "report.pdf",
+    "mime_type": "application/pdf",
+    "size_bytes": 12345,
+    "uploaded_at": "2025-12-31T12:00:00+00:00",
+    "deleted_at": "2026-01-01T12:00:00+00:00",
+    "reason": "expired"
+  }
+}
+```
+
+`reason` is `manual` or `expired`.
+
+## Testing expiry without waiting 24 hours
+
+1. Set `FILES_RETENTION_MINUTES=2` in `.env`.
+2. Apply it: `docker compose up -d` (recreates the PHP containers).
+3. Upload a file and wait about 3 minutes. It disappears from the list, the scheduler removes the object
+   from storage, and a message with `"reason": "expired"` arrives in the queue.
+4. Set it back to `1440` and run `docker compose up -d` again.
+
+Retention applies to existing files too: with a 2-minute setting, every file older than 2 minutes expires
+at once.
+
+The sweep runs every minute; to run it immediately: `docker compose exec app php artisan files:purge-expired`.
+
+To see which objects are in storage:
+
+```bash
+docker compose exec minio sh -c \
+  'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc ls --recursive local/files'
+```
+
+## Configuration
+
+Set in `.env`, then apply with `docker compose up -d`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FILES_NOTIFY_EMAIL` | `admin@example.com` | Recipient put into the deletion notification |
+| `FILES_RETENTION_MINUTES` | `1440` | Lifetime of a file |
+| `FILES_MAX_SIZE_KB` | `10240` | Upload size limit. nginx and PHP cap requests at 12 MB; raise `docker/nginx/default.conf` and `docker/php/app.ini` too if you need more |
+| `FILES_PRESIGN_TTL_MINUTES` | `5` | Lifetime of a download link |
+| `RABBITMQ_EXCHANGE` / `RABBITMQ_QUEUE` / `RABBITMQ_ROUTING_KEY` | `notifications` / `email_notifications` / `email.file_deleted` | Where notifications are published |
+| `APP_PORT` | `8080` | Host port of the app (update `APP_URL` to match) |
+| `MINIO_PORT` | `9000` | Host port of storage (update `AWS_PUBLIC_ENDPOINT` to match) |
+| `MINIO_CONSOLE_PORT` / `RABBITMQ_UI_PORT` | `9001` / `15672` | Host ports of the admin UIs |
+| `AWS_PUBLIC_ENDPOINT` | `http://localhost:9000` | Storage address **as the browser sees it**; used for download links |
+
+The credentials and `APP_KEY` in `.env.example` are for local development only.
+
+## Tests and linters
+
+`bin/check` runs the tools in throwaway containers against the running stack, using a separate database,
+bucket and queue so application data is not touched. The argument is any alphanumeric name for that set.
+
+```bash
+bin/check local           # Pint (code style) + Larastan (level 6) + PHPUnit
+bin/check local test      # PHPUnit only; extra arguments are passed on, e.g. --filter=Upload
+bin/check local pint      # code style check
+bin/check local fix       # fix code style
+bin/check local stan      # static analysis
+bin/check local assets    # build front-end assets
+```
+
+The first run installs Composer dependencies into `vendor/`. One test (`--group=integration`) publishes to
+the real RabbitMQ. GitHub Actions runs the same checks (`.github/workflows/ci.yml`).
+
+## Stopping
+
+```bash
+docker compose down        # keep data
+docker compose down -v     # also delete the database, files and queues
+```
+
+Application code is baked into the images, so after changing it run `docker compose up -d --build`.
+
+Logs: `docker compose logs -f app worker scheduler`.
+
+## Architecture
+
+| Service | Role |
+|---|---|
+| `nginx` | Serves static assets, passes requests to `app` |
+| `app` | php-fpm: web UI and HTTP endpoints; runs migrations on start |
+| `scheduler` | `schedule:work`; runs `files:purge-expired` every minute |
+| `worker` | `queue:work database`; publishes notifications to RabbitMQ |
+| `mysql` | File metadata, job queue, sessions |
+| `minio` | File contents, in a private bucket |
+| `rabbitmq` | Receives the notifications |
+
+HTTP endpoints:
+
+| Request | Result |
+|---|---|
+| `GET /` | Upload page |
+| `POST /files` (field `file`) | `201` with file data, or `422` with validation errors |
+| `GET /files` | List of active files, 20 per page, newest first |
+| `GET /files/{uuid}/download` | `302` to a short-lived presigned storage URL; `404` if not active |
+| `DELETE /files/{uuid}` | `204`, or `404` if not active |
+
+**Upload.** The type is detected from the file's contents, not its name. The file is streamed to storage
+as `files/{uuid}.{ext}`, then the database row is inserted; if the insert fails, the object is removed.
+
+**Deletion** (`App\Services\FileDeleter`, shared by the delete button and the sweep):
+
+1. Delete the object from storage. If that fails, nothing else changes and it can be retried.
+2. In a transaction, soft-delete the row and record `deletion_reason`. Only one of any concurrent
+   callers wins, so one deletion produces one notification.
+3. After commit, queue a job that publishes to RabbitMQ with publisher confirms. It is attempted up to
+   10 times with exponential backoff.
+
+There is no `expires_at` column: a file expires at `created_at + FILES_RETENTION_MINUTES`. Expired files
+are hidden and return 404 immediately, even before the sweep has removed them.
+
+## Known limitations and trade-offs
+
+- **No authentication.** Anyone who can reach the app can see, download and delete every file.
+- **Expiry lag.** An expired file is hidden at once, but its object is removed and the notification sent
+  by the next sweep, up to about a minute later.
+- **Notification delivery is at-least-once.** A retry after an unclear failure can publish the same
+  message twice; consumers should de-duplicate on `message_id`.
+- **A notification can be lost** if the process crashes (or the database fails) after the deletion is
+  committed but before the publish job is saved. A transactional outbox would close this gap.
+- **Long RabbitMQ outages need a manual step.** After 10 attempts (about 85 minutes) a job moves to the
+  `failed_jobs` table. Once the broker is back, run
+  `docker compose exec app php artisan queue:retry all` (`queue:failed` lists them).
+- **Delayed delivery after short outages.** Because of the backoff, a message may arrive some time after
+  RabbitMQ recovers: the longer the outage, the longer the wait for the next attempt.
+- **Download links point at storage directly.** Presigned URLs are signed for `AWS_PUBLIC_ENDPOINT`, so it
+  must be reachable from the browser; change it if you open the app from another machine. A link stays
+  valid until it expires (5 minutes by default), though it stops working once the object is deleted.
+- **DOCX detection is deliberately strict.** A file is accepted as DOCX if it is a zip containing
+  `word/document.xml` whose `[Content_Types].xml` declares the Word document type. Rejected: macro-enabled
+  documents and templates, password-protected documents, packages with more than 4096 zip entries, and
+  packages whose `[Content_Types].xml` is larger than 64 KB or encoded in UTF-16 (both unusual). The limits
+  protect against crafted files that would tie up the server. Contents are not scanned for malware.
+- **Third-party MinIO image.** `pgsty/minio` (a community build) is used because the official MinIO images
+  could no longer be pulled. Any S3-compatible storage can be used instead through the `AWS_*` variables.
+- **Local setup, not production-hardened.** Debug mode is on, there is no TLS, and the default passwords
+  must be changed.

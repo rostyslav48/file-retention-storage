@@ -62,6 +62,7 @@ class FileDownloadTest extends TestCase
             'non-ASCII' => ['résumé.pdf', 'filename=resume.pdf', "filename*=utf-8''r%C3%A9sum%C3%A9.pdf"],
             'percent' => ['100%.pdf', 'filename=100_.pdf', "filename*=utf-8''100%25.pdf"],
             'slashes' => ['a/b\\c.pdf', 'filename=a_b_c.pdf', 'a_b_c.pdf'],
+            'nothing transliterable' => ['报告.pdf', 'filename=download.pdf', "filename*=utf-8''%E6%8A%A5%E5%91%8A.pdf"],
         ];
     }
 

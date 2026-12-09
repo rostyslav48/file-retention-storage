@@ -54,10 +54,15 @@ class FileListController extends Controller
         // Plain-ASCII variant for clients that ignore the UTF-8 `filename*` parameter.
         $fallback = (string) preg_replace('/[^\x20-\x7E]|%/', '_', Str::ascii($name));
 
+        // A name with nothing transliterable (e.g. CJK only) would leave just ".pdf" or nothing.
+        if (trim(pathinfo($fallback, PATHINFO_FILENAME)) === '') {
+            $fallback = "download.{$file->extension}";
+        }
+
         return HeaderUtils::makeDisposition(
             HeaderUtils::DISPOSITION_ATTACHMENT,
             $name,
-            $fallback !== '' ? $fallback : "download.{$file->extension}",
+            $fallback,
         );
     }
 }
