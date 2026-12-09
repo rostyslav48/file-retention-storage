@@ -140,7 +140,7 @@ class UploadTest extends TestCase
                 '[Content_Types].xml' => str_replace('<Types', '<!DOCTYPE Types [<!ENTITY a "a">]><Types', $word),
                 'word/document.xml' => '<document/>',
             ]],
-            // Compresses to a few KB; only the first MB may ever be inflated.
+            // Compresses to a few KB; only the first 64 KB may ever be inflated.
             'oversized content types' => [[
                 '[Content_Types].xml' => $word.str_repeat(' ', 5 * 1024 * 1024),
                 'word/document.xml' => '<document/>',
@@ -158,6 +158,23 @@ class UploadTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['file' => 'Only PDF and DOCX files are allowed.']);
 
+        $this->assertNothingStored();
+    }
+
+    public function test_it_rejects_an_attribute_flood_without_parsing_it(): void
+    {
+        // libxml needs over 30 s for these. The Word content type is declared, so only the size limit rejects it.
+        $attributes = implode(' ', array_map(fn (int $i): string => 'a'.dechex($i).'=""', range(0, 99999)));
+        $contentTypes = str_replace('<Types', "<Types {$attributes}", self::contentTypes('wordprocessingml.document.main'));
+        $file = $this->zip(['[Content_Types].xml' => $contentTypes, 'word/document.xml' => '<document/>'], 'flood.docx');
+
+        $start = microtime(true);
+
+        $this->upload($file)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['file' => 'Only PDF and DOCX files are allowed.']);
+
+        $this->assertLessThan(5, microtime(true) - $start);
         $this->assertNothingStored();
     }
 

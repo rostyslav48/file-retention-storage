@@ -23,8 +23,11 @@ class FileTypeDetector
 
     private const DOCX_MAIN_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
 
-    /** Real ones are a few KB. The limit protects against zip bombs. */
-    private const MAX_CONTENT_TYPES_BYTES = 1024 * 1024;
+    /**
+     * Real ones are a few KB. The limit protects against zip bombs, and bounds parse time:
+     * libxml is quadratic in the number of attributes of an element.
+     */
+    private const MAX_CONTENT_TYPES_BYTES = 64 * 1024;
 
     /**
      * Null if the upload is not an accepted type.
