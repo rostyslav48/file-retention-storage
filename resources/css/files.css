@@ -1,0 +1,216 @@
+/* My files page (resources/views/files/index.blade.php). Tokens and .eph-* components live in app.css. */
+
+/* ---------- Header ---------- */
+.files-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+.files-head__title { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
+.files-head__count { font: 400 13px/20px var(--font-sans); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.files-head__order-inline { display: none; }
+.files-head__order {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px var(--space-3);
+    border-radius: var(--radius-m);
+    background: var(--surface-2);
+    font: 500 12px/16px var(--font-sans);
+    color: var(--text-muted);
+}
+.files-head__order .bi { font-size: 16px; }
+
+@media (max-width: 767.98px) {
+    .files-head { flex-wrap: nowrap; justify-content: space-between; align-items: baseline; margin-bottom: var(--space-2); }
+    .files-head__title { flex: 1; justify-content: space-between; }
+    .files-head__count { font-size: 12px; line-height: 16px; white-space: nowrap; }
+    .files-head__order-inline { display: inline; }
+    .files-head__order { display: none; }
+}
+
+/* ---------- Table (wide layout) ---------- */
+.files { container-type: inline-size; }
+
+.files-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+}
+.files-table th,
+.files-table td {
+    padding: 6px var(--space-4);
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: middle;
+}
+.files-table thead th {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    font: 500 12px/16px var(--font-sans);
+    color: var(--text-muted);
+}
+.files-table tbody tr:last-child > * { border-bottom: 0; }
+.files-table tbody tr > * { transition: background-color var(--ease-standard); }
+.files-table tbody tr:hover > *,
+.files-table tbody tr:focus-within > * { background: var(--surface-2); }
+.files-table tbody th { font-weight: 400; }
+
+.files-table__name { width: 40%; }
+.files-table__uploaded { width: 17%; }
+.files-table__size { width: 9%; }
+.files-table__expires { width: 24%; }
+.files-table__actions { width: 112px; }
+.files-table td.files-table__uploaded,
+.files-table td.files-table__size {
+    font: 400 13px/20px var(--font-sans);
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+.files-table td.files-table__actions { padding: var(--space-1) var(--space-3); text-align: right; }
+
+.files-name { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.files-name__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.files-name__text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-name__meta { display: none; }
+
+.files-actions { display: inline-flex; white-space: nowrap; opacity: 0; transition: opacity var(--ease-standard); }
+.files-table tbody tr:hover .files-actions,
+.files-table tbody tr:focus-within .files-actions { opacity: 1; }
+
+/* Touch screens have no hover: keep the actions visible. */
+@media (hover: none) {
+    .files-actions { opacity: 1; }
+}
+
+/* Medium panels (e.g. 1024px with the sidebar): drop the upload time. */
+@container (max-width: 819.98px) {
+    .files-table__name { width: 46%; }
+    .files-table__expires { width: 30%; }
+    .files-table__size { width: 14%; }
+    .files-table .files-table__uploaded { display: none; }
+}
+
+/* ---------- Two-line list (narrow layout) ---------- */
+@container (max-width: 559.98px) {
+    .files-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .files-table .files-table__size,
+    .files-table .files-table__expires { display: none; }
+    /* Auto layout: the actions take what they need, the name cell takes the rest (max-width: 0 lets it ellipsize). */
+    .files-table { table-layout: auto; }
+    .files-table tbody th.files-table__name { width: 100%; max-width: 0; }
+    .files-table td.files-table__actions { width: 1%; }
+
+    .files-table tbody th,
+    .files-table tbody td { height: 68px; padding: 0; }
+    .files-table td.files-table__actions { padding: 0; }
+    .files-table tbody th.files-table__name { padding-right: var(--space-2); }
+    .files-table tbody tr:hover > *,
+    .files-table tbody tr:focus-within > * { background: none; }
+
+    .files-name .eph-ficon { width: 28px; height: 28px; }
+    .files-name__meta {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        font: 400 12px/16px var(--font-sans);
+        color: var(--text-muted);
+    }
+    .files-name__size { white-space: nowrap; }
+    .files-name__meta .eph-meter { flex: 1; gap: var(--space-2); }
+    .files-name__meta .eph-meter__time { min-width: 0; font-size: 12px; line-height: 16px; }
+
+    .files-actions { opacity: 1; }
+}
+
+/* Row removal (resources/js/files.js). */
+.files-table tbody tr.is-removing > * { opacity: 0; transition: opacity 150ms ease; }
+.files-collapse { overflow: hidden; }
+
+/* ---------- Pager ---------- */
+.files + .eph-pager { margin-top: var(--space-4); }
+
+/* ---------- Empty state ---------- */
+.files-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    min-height: 60vh;
+    padding: 96px var(--space-6);
+    text-align: center;
+}
+.files-empty__icon {
+    display: grid;
+    place-items: center;
+    width: 88px;
+    height: 88px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--accent);
+}
+.files-empty__icon .bi { font-size: 40px; }
+.files-empty__title { margin: var(--space-2) 0 0; font: 500 28px/36px var(--font-sans); }
+.files-empty__text { margin: 0; max-width: 360px; color: var(--text-muted); }
+.files-empty__cta { margin-top: var(--space-3); }
+
+@media (max-width: 767.98px) {
+    .files-empty { min-height: calc(100dvh - 260px); gap: 10px; padding: var(--space-8) var(--space-4); }
+    .files-empty__icon { width: 72px; height: 72px; }
+    .files-empty__icon .bi { font-size: 32px; }
+    .files-empty__title { margin-top: 6px; font-size: 22px; line-height: 28px; }
+    .files-empty__cta { min-height: 44px; padding: 12px 24px; margin-top: 10px; }
+}
+
+/* ---------- Confirm delete ---------- */
+.files-confirm .modal-dialog { max-width: 400px; }
+.files-confirm .modal-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-6);
+}
+.files-confirm .modal-title { margin: 0; }
+.files-confirm__handle { display: none; }
+.files-confirm__text { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.files-confirm__actions { display: flex; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-2); }
+.files-confirm__delete { background: var(--danger); color: var(--danger-wash); }
+.files-confirm__delete:hover,
+.files-confirm__delete:focus-visible { background: var(--danger); color: var(--danger-wash); filter: brightness(1.06); }
+.files-confirm__delete:disabled,
+.files-confirm__cancel:disabled { opacity: 0.6; cursor: progress; }
+
+/* < 768px: bottom sheet. */
+@media (max-width: 767.98px) {
+    .files-confirm .modal-dialog,
+    .files-confirm .modal-dialog-centered {
+        max-width: none;
+        min-height: 100%;
+        margin: 0;
+        align-items: flex-end;
+    }
+    .files-confirm.fade .modal-dialog { transform: translateY(100%); transition: transform var(--ease-panel); }
+    .files-confirm.show .modal-dialog { transform: none; }
+    .files-confirm .modal-content {
+        gap: 14px;
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+        padding: var(--space-3) calc(20px + var(--eph-safe-right)) calc(28px + var(--eph-safe-bottom))
+            calc(20px + var(--eph-safe-left));
+    }
+    .files-confirm__handle {
+        display: block;
+        align-self: center;
+        width: 32px;
+        height: 4px;
+        border-radius: var(--radius-s);
+        background: var(--line-strong);
+    }
+    .files-confirm__actions { flex-direction: column-reverse; padding-top: 6px; }
+    .files-confirm__actions .eph-btn { min-height: 48px; font-size: 15px; }
+}
