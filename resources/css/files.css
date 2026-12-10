@@ -122,8 +122,12 @@
     .files-table tbody th.files-table__name { padding-right: var(--space-2); }
     .files-table tbody tr:hover > *,
     .files-table tbody tr:focus-within > * { background: none; }
-    /* No hover look on the list, but keyboard focus on the name and a press (tap) still show on the row. */
+    /* Keyboard focus on the name, a mouse hover (narrow desktop windows; touch screens get none) and a press (tap)
+       show on the row. */
     .files-table tbody tr:has(.eph-rowbtn:focus-visible) > * { background: var(--surface-2); }
+    @media (hover: hover) {
+        .files-table tbody tr:hover > * { background: var(--surface-2); }
+    }
     .files-table tbody tr:active:not(:has(.files-actions:active)) > * { background: var(--surface-3); }
 
     .files-name .eph-ficon { width: 28px; height: 28px; }

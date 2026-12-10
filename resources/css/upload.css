@@ -245,9 +245,13 @@
     .up-table tbody tr:last-child { border-bottom: 0; }
     .up-row:hover > *,
     .up-row:focus-within > * { background: none; }
-    /* The cells are grid items here, so these go on the row: keyboard focus on the name, and a press (tap). */
+    /* The cells are grid items here, so these go on the row: keyboard focus on the name, a mouse hover (narrow
+       desktop windows; touch screens get none) and a press (tap). */
     .up-row { transition: background-color var(--ease-standard); }
     .up-row:has(.eph-rowbtn:focus-visible) { background: var(--surface-2); }
+    @media (hover: hover) {
+        .up-row:hover { background: var(--surface-2); }
+    }
     .up-row:active:not(:has(.up-row__actions:active)) { background: var(--surface-3); }
     /* The cells are grid items here, so the new-row flash goes on the row. */
     .up-row.is-new > * { animation: none; }
