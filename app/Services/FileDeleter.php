@@ -3,22 +3,21 @@
 namespace App\Services;
 
 use App\Enums\DeletionReason;
-use App\Jobs\PublishFileDeletedMessage;
+use App\Events\FileDeleted;
 use App\Models\StoredFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
- * Deletes a stored file (manual or expired): object first, then the row, then the notification.
+ * Deletes a stored file (manual or expired): object first, then the row.
+ * Side effects (the notification) react to the {@see FileDeleted} event.
  */
 class FileDeleter
 {
-    public function __construct(private readonly FileDeletedMessageBuilder $messages) {}
-
     /**
      * Safe to call concurrently for the same file: only the caller that actually
-     * marks the row as deleted queues a notification.
+     * marks the row as deleted fires {@see FileDeleted}.
      *
      * @return bool false if the file had already been deleted by someone else
      *
@@ -37,7 +36,9 @@ class FileDeleter
             // Conditional update (the soft-delete scope adds `deleted_at IS NULL`):
             // the row lock lets exactly one concurrent caller see an affected row.
             $claimed = StoredFile::query()->whereKey($file->getKey())->update([
+                /** @see StoredFile::$deleted_at */
                 'deleted_at' => $deletedAt,
+                /** @see StoredFile::$deletion_reason */
                 'deletion_reason' => $reason->value,
             ]);
 
@@ -45,9 +46,8 @@ class FileDeleter
                 return false;
             }
 
-            PublishFileDeletedMessage::dispatch($this->messages->build($file, $reason, $deletedAt))
-                ->onConnection('database')
-                ->afterCommit();
+            // Held until the transaction commits, dropped if it rolls back.
+            FileDeleted::dispatch($file, $reason, $deletedAt);
 
             return true;
         });

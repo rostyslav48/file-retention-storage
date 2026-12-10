@@ -17,7 +17,7 @@ class FileListController extends Controller
     {
         $files = StoredFile::active()
             ->latest()
-            ->latest('id')
+            ->latest(/** @see StoredFile::$id */ 'id')
             ->paginate(self::PER_PAGE);
 
         // Deletion and expiry shrink the list, so a previously valid page may no longer exist.
@@ -33,7 +33,7 @@ class FileListController extends Controller
      */
     public function download(string $uuid): RedirectResponse
     {
-        $file = StoredFile::active()->where('uuid', $uuid)->firstOrFail();
+        $file = StoredFile::active()->where(/** @see StoredFile::$uuid */ 'uuid', $uuid)->firstOrFail();
 
         $url = Storage::disk('s3_public')->temporaryUrl(
             $file->storageKey(),
