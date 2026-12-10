@@ -32,10 +32,15 @@ class FileUploader
             ?? throw new InvalidArgumentException('Unsupported file type.');
 
         $file = new StoredFile([
+            /** @see StoredFile::$uuid */
             'uuid' => (string) Str::uuid(),
+            /** @see StoredFile::$original_name */
             'original_name' => $this->originalName($upload),
+            /** @see StoredFile::$mime_type */
             'mime_type' => $type->mimeType(),
+            /** @see StoredFile::$extension */
             'extension' => $type->value,
+            /** @see StoredFile::$size_bytes */
             'size_bytes' => (int) $upload->getSize(),
         ]);
 

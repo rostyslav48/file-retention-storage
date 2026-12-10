@@ -34,11 +34,17 @@ class StoredFile extends Model
     protected $table = 'files';
 
     protected $fillable = [
+        /** @see StoredFile::$uuid */
         'uuid',
+        /** @see StoredFile::$original_name */
         'original_name',
+        /** @see StoredFile::$mime_type */
         'mime_type',
+        /** @see StoredFile::$extension */
         'extension',
+        /** @see StoredFile::$size_bytes */
         'size_bytes',
+        /** @see StoredFile::$deletion_reason */
         'deletion_reason',
     ];
 
@@ -48,13 +54,16 @@ class StoredFile extends Model
     protected function casts(): array
     {
         return [
+            /** @see StoredFile::$size_bytes */
             'size_bytes' => 'integer',
+            /** @see StoredFile::$deletion_reason */
             'deletion_reason' => DeletionReason::class,
         ];
     }
 
     public function getRouteKeyName(): string
     {
+        /** @see StoredFile::$uuid */
         return 'uuid';
     }
 
@@ -66,7 +75,7 @@ class StoredFile extends Model
     public function scopeActive(Builder $query): void
     {
         $query->whereNull($this->getQualifiedDeletedAtColumn())
-            ->where($this->qualifyColumn('created_at'), '>', self::expiryCutoff());
+            ->where($this->qualifyColumn(/** @see StoredFile::$created_at */ 'created_at'), '>', self::expiryCutoff());
     }
 
     /**
@@ -77,7 +86,7 @@ class StoredFile extends Model
     public function scopeExpired(Builder $query): void
     {
         $query->whereNull($this->getQualifiedDeletedAtColumn())
-            ->where($this->qualifyColumn('created_at'), '<=', self::expiryCutoff());
+            ->where($this->qualifyColumn(/** @see StoredFile::$created_at */ 'created_at'), '<=', self::expiryCutoff());
     }
 
     /**
