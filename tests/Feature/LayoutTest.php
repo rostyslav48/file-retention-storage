@@ -67,10 +67,11 @@ class LayoutTest extends TestCase
 
         DB::enableQueryLog();
         $this->get('/');
-        $queries = collect(DB::getQueryLog())->pluck('query')->filter(fn (string $sql): bool => str_contains($sql, 'from `files`'));
+        // The Upload page also lists recent files; the shell itself adds a single COUNT.
+        $counts = collect(DB::getQueryLog())->pluck('query')
+            ->filter(fn (string $sql): bool => str_contains($sql, 'from `files`') && str_contains($sql, 'count(*)'));
 
-        $this->assertCount(1, $queries);
-        $this->assertStringContainsString('count(*)', $queries->first());
+        $this->assertCount(1, $counts);
     }
 
     public function test_the_retention_note_comes_from_config(): void

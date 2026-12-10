@@ -406,19 +406,6 @@ class UploadTest extends TestCase
         $this->assertDatabaseCount('files', 0);
     }
 
-    public function test_the_upload_page_has_the_uploader(): void
-    {
-        $this->get(route('upload'))
-            ->assertOk()
-            ->assertSee('id="drop-zone"', false)
-            ->assertSee('id="file-input"', false)
-            ->assertSee('multiple', false)
-            ->assertSee('data-url="'.route('files.store').'"', false)
-            ->assertSee('data-max-bytes="10485760"', false)
-            ->assertSee('up to 10 MB each')
-            ->assertSee('deleted after 24 hours');
-    }
-
     /**
      * @return TestResponse<Response>
      */

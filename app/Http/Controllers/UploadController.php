@@ -2,19 +2,35 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\FileType;
 use App\Http\Requests\StoreFileRequest;
+use App\Models\StoredFile;
 use App\Services\FileUploader;
+use App\Support\Retention;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\UploadedFile;
 
 class UploadController extends Controller
 {
+    /** How many files "Recently uploaded" shows. */
+    public const RECENT_LIMIT = 3;
+
     public function create(): View
     {
+        // Newest first; the id breaks ties between uploads in the same second. No relations to load.
+        $recentFiles = StoredFile::active()
+            ->latest()
+            ->latest(/** @see StoredFile::$id */ 'id')
+            ->limit(self::RECENT_LIMIT)
+            ->get();
+
         return view('upload', [
+            'fileTypes' => FileType::cases(),
             'maxSizeKb' => config()->integer('files.max_size_kb'),
-            'retentionMinutes' => config()->integer('files.retention_minutes'),
+            'retentionLabel' => Retention::label(),
+            'recentFiles' => $recentFiles,
+            'recentLimit' => self::RECENT_LIMIT,
         ]);
     }
 
