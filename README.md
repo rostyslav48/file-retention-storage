@@ -179,9 +179,23 @@ as `files/{uuid}.{ext}`, then the database row is inserted; if the insert fails,
 
 1. Delete the object from storage. If that fails, nothing else changes and it can be retried.
 2. In a transaction, soft-delete the row and record `deletion_reason`. Only one of any concurrent
-   callers wins, so one deletion produces one notification.
-3. After commit, queue a job that publishes to RabbitMQ with publisher confirms. It is attempted up to
-   10 times with exponential backoff.
+   callers wins and fires the `App\Events\FileDeleted` domain event, so one deletion produces one
+   notification.
+3. `FileDeleted` implements `ShouldDispatchAfterCommit`: Laravel holds it until the transaction commits
+   and drops it on rollback. Its subscriber `App\Listeners\QueueFileDeletedNotification` (synchronous,
+   found by listener auto-discovery) builds the message and queues a job on the `database` queue. The
+   `worker` publishes it to RabbitMQ with publisher confirms, attempting up to 10 times with exponential
+   backoff. The message, including `message_id`, is built once, so every retry sends the same content.
+
+**Backend conventions.**
+
+- Core logic changes state and fires a domain event; side effects (such as notifications) live in
+  subscribers of that event, never inline in a service or a transaction. Events are added only when
+  something reacts to them, so today `FileDeleted` is the only one.
+- Lazy loading is disabled in every environment, production included (`Model::preventLazyLoading()`).
+  Relations must be eager-loaded with `with()` or `load()`.
+- A column name written as a string in `app/` is preceded by `/** @see StoredFile::$column */`, which
+  links to the model's `@property` docblock, so every column has a `@property`.
 
 There is no `expires_at` column: a file expires at `created_at + FILES_RETENTION_MINUTES`. Expired files
 are hidden and return 404 immediately, even before the sweep has removed them.

@@ -46,32 +46,15 @@ class DeleteFileTest extends TestCase
         $this->assertSoftDeleted($file);
         $this->assertSame(DeletionReason::Manual, StoredFile::withTrashed()->findOrFail($file->id)->deletion_reason);
 
+        // No Event::fake: proves FileDeleted reaches its listener, which queues exactly one job.
+        // The full message contract is asserted in QueueFileDeletedNotificationTest.
         Queue::assertPushed(PublishFileDeletedMessage::class, 1);
-        Queue::assertPushed(PublishFileDeletedMessage::class, function (PublishFileDeletedMessage $job) use ($file): bool {
-            $message = $job->message;
-
-            $this->assertTrue(Str::isUuid($message['message_id']));
-            $this->assertNotSame('', $message['body']);
-            unset($message['message_id'], $message['body']);
-
-            $this->assertSame([
-                'type' => 'file.deleted',
-                'occurred_at' => now()->toIso8601String(),
-                'to' => 'notify@example.com',
-                'subject' => 'File "report.pdf" was deleted',
-                'file' => [
-                    'uuid' => $file->uuid,
-                    'original_name' => 'report.pdf',
-                    'mime_type' => 'application/pdf',
-                    'size_bytes' => 123,
-                    'uploaded_at' => now()->subHour()->toIso8601String(),
-                    'deleted_at' => now()->toIso8601String(),
-                    'reason' => 'manual',
-                ],
-            ], $message);
-
-            return $job->connection === 'database' && $job->afterCommit === true;
-        });
+        Queue::assertPushed(
+            PublishFileDeletedMessage::class,
+            fn (PublishFileDeletedMessage $job): bool => $job->connection === 'database'
+                && $job->message['file']['uuid'] === $file->uuid
+                && $job->message['file']['reason'] === 'manual'
+        );
     }
 
     public function test_expired_file_cannot_be_deleted_manually(): void
