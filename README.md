@@ -209,6 +209,7 @@ HTTP endpoints:
 | `POST /files` (field `file`) | `201` with file data, or `422` with validation errors |
 | `GET /files` | My files: active files, 20 per page, newest first |
 | `GET /files/{uuid}/download` | `302` to a short-lived presigned storage URL; `404` if not active |
+| `GET /files/{uuid}/content` | `200`: the file streamed through the app for preview (`Content-Disposition: inline`, `nosniff`, `no-store`, sandbox CSP); `404` if not active or the object is missing, `503` if storage is unreachable |
 | `DELETE /files/{uuid}` | `204`, or `404` if not active |
 
 **Upload.** The type is detected from the file's contents, not its name. The file is streamed to storage

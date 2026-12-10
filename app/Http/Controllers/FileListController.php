@@ -3,12 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\StoredFile;
+use App\Support\ContentDisposition;
 use App\Support\Retention;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\HeaderUtils;
 
 class FileListController extends Controller
 {
@@ -42,31 +41,9 @@ class FileListController extends Controller
         $url = Storage::disk('s3_public')->temporaryUrl(
             $file->storageKey(),
             now()->addMinutes(config()->integer('files.presign_ttl_minutes')),
-            ['ResponseContentDisposition' => $this->attachmentHeader($file)],
+            ['ResponseContentDisposition' => ContentDisposition::attachment($file)],
         );
 
         return redirect()->away($url);
-    }
-
-    /**
-     * The object is named by UUID, so ask storage to serve it under the original name.
-     */
-    private function attachmentHeader(StoredFile $file): string
-    {
-        $name = str_replace(['/', '\\'], '_', $file->original_name);
-
-        // Plain-ASCII variant for clients that ignore the UTF-8 `filename*` parameter.
-        $fallback = (string) preg_replace('/[^\x20-\x7E]|%/', '_', Str::ascii($name));
-
-        // A name with nothing transliterable (e.g. CJK only) would leave just ".pdf" or nothing.
-        if (trim(pathinfo($fallback, PATHINFO_FILENAME)) === '') {
-            $fallback = "download.{$file->extension}";
-        }
-
-        return HeaderUtils::makeDisposition(
-            HeaderUtils::DISPOSITION_ATTACHMENT,
-            $name,
-            $fallback,
-        );
     }
 }
