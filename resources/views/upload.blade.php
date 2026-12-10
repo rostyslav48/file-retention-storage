@@ -17,6 +17,7 @@
 
     <div id="upload" class="up"
          data-url="{{ route('files.store') }}"
+         data-destroy-url="{{ route('files.destroy', '__uuid__') }}"
          data-max-bytes="{{ $maxSizeKb * 1024 }}"
          data-max-size="{{ $maxSize }}"
          data-recent-limit="{{ $recentLimit }}"
@@ -93,6 +94,7 @@
                                 <a class="eph-iconbtn" href="{{ route('files.download', $file->uuid) }}" aria-label="Download {{ $file->original_name }}">
                                     <i class="bi bi-download" aria-hidden="true"></i>
                                 </a>
+                                <x-delete-file-button :file="$file" />
                             </td>
                         </tr>
                     @endforeach
@@ -100,6 +102,8 @@
             </table>
         </section>
     </div>
+
+    <x-delete-dialog />
 
     {{-- Upload progress: a floating panel on desktop, a collapsible card above the tab bar on phones. --}}
     <section id="upload-panel" class="up-panel" aria-labelledby="upload-panel-title" hidden>

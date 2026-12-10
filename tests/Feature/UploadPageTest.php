@@ -116,6 +116,35 @@ class UploadPageTest extends TestCase
             ->assertSee('href="'.route('files.index').'"', false);
     }
 
+    public function test_a_recent_row_can_be_deleted_through_the_shared_dialog(): void
+    {
+        $file = StoredFile::factory()->create(['original_name' => 'Report <final>.pdf']);
+
+        $this->get(route('upload'))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'aria-label="Download Report &lt;final&gt;.pdf"',
+                'class="eph-iconbtn eph-iconbtn--danger js-delete-file"',
+                'data-url="'.route('files.destroy', $file->uuid).'"',
+                'data-name="Report &lt;final&gt;.pdf"',
+                'aria-label="Delete Report &lt;final&gt;.pdf"',
+                'aria-haspopup="dialog"',
+            ], false)
+            ->assertSee('id="delete-dialog"', false)
+            ->assertSee('Delete this file?')
+            ->assertSee('data-confirm-delete', false);
+    }
+
+    public function test_the_page_has_the_delete_dialog_and_url_template_even_without_files(): void
+    {
+        // Rows uploaded on this page are built in JS and need both.
+        $this->get(route('upload'))
+            ->assertOk()
+            ->assertSee('data-destroy-url="'.route('files.destroy', '__uuid__').'"', false)
+            ->assertSee('id="delete-dialog"', false)
+            ->assertDontSee('js-delete-file', false);
+    }
+
     public function test_the_empty_state_shows_when_nothing_is_active(): void
     {
         StoredFile::factory()->expired()->create();

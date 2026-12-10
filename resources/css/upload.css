@@ -184,11 +184,12 @@
     font: 500 12px/16px var(--font-sans);
     color: var(--text-muted);
 }
-.up-table thead th:nth-child(1) { width: 40%; }
-.up-table thead th:nth-child(2) { width: 18%; }
+.up-table thead th:nth-child(1) { width: 38%; }
+.up-table thead th:nth-child(2) { width: 17%; }
 .up-table thead th:nth-child(3) { width: 10%; }
-.up-table thead th:nth-child(4) { width: 22%; }
-.up-table thead th:nth-child(5) { width: 10%; }
+.up-table thead th:nth-child(4) { width: 20%; }
+/* Download + Delete. */
+.up-table thead th:nth-child(5) { width: 112px; }
 .up-table tbody tr:last-child > * { border-bottom: 0; }
 .up-row > * { transition: background-color var(--ease-standard); }
 .up-row:hover > * { background: var(--surface-2); }
@@ -204,8 +205,7 @@
     text-overflow: ellipsis;
 }
 .up-table .up-row__actions {
-    padding-top: var(--space-1);
-    padding-bottom: var(--space-1);
+    padding: var(--space-1) var(--space-3);
     text-align: right;
     white-space: nowrap;
 }
@@ -227,7 +227,7 @@
     .up-row {
         position: relative;
         display: grid;
-        grid-template-columns: 40px auto minmax(0, 1fr) 44px;
+        grid-template-columns: 40px auto minmax(0, 1fr) auto;
         grid-template-rows: auto auto;
         column-gap: var(--space-2);
         row-gap: 6px;
@@ -278,6 +278,13 @@
     overflow: hidden;
 }
 .up-panel[hidden] { display: none; }
+/* Desktop: snackbars (bottom left) stop 16px short of the shown panel (bottom right), so a long one never slides
+   under it on narrow windows. Below 768px the card spans the width and snackbars stack above it instead. */
+@media (min-width: 768px) {
+    body:has(.up-panel:not([hidden])) .eph-toasts {
+        max-width: min(420px, calc(100vw - var(--space-6) - var(--eph-safe-left) - 360px - 40px - var(--eph-safe-right) - var(--space-4)));
+    }
+}
 .up-panel__head {
     display: flex;
     align-items: center;
@@ -375,6 +382,11 @@
     .up-panel__list { max-height: 40dvh; }
     .up-item { padding: var(--space-3) var(--space-4); }
     .up-panel__list .up-item:first-child { border-top: 1px solid var(--line); }
+
+    /* Snackbars sit just above the card while it is shown, not over its buttons (height set by upload.js). */
+    body:has(.up-panel:not([hidden])) .eph-toasts {
+        bottom: calc(var(--eph-tabbar-h) + var(--eph-safe-bottom) + var(--space-3) + var(--eph-upload-card-h, 0px) + var(--space-2));
+    }
 
     .up-panel.is-collapsed .up-panel__list,
     .up-panel.is-collapsed .up-panel__foot { display: none; }
