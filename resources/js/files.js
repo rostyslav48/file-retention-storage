@@ -24,7 +24,7 @@ function decrementTotals() {
 /**
  * Set up My files after Turbo rendered it (resources/js/app.js). Returns the teardown run before the next render.
  *
- * @returns {() => void}
+ * @returns {() => (Promise<void>|undefined)} see initDeleteDialog()'s destroy
  */
 export function initFilesPage() {
     let reloadTimer = null;
@@ -39,6 +39,7 @@ export function initFilesPage() {
 
     return () => {
         clearTimeout(reloadTimer);
-        destroyDeleteDialog();
+
+        return destroyDeleteDialog();
     };
 }

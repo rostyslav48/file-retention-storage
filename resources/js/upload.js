@@ -204,7 +204,7 @@ export function initUploadPanel() {
     });
     document.addEventListener('turbo:load', () => {
         visiting = false;
-        markNewRows();
+        afterRefresh();
         if (refreshAfterVisit) {
             refreshAfterVisit = false;
             scheduleRefresh();
@@ -269,21 +269,37 @@ let visiting = false;
 // An upload finished while a visit was under way: the page being fetched may have been rendered without it.
 let refreshAfterVisit = false;
 let refreshTimer = null;
-// uuids of the rows shown before a refresh, so the rows it adds can be marked as new.
-let uuidsBeforeRefresh = null;
+// Files stored since the last refresh started, and those the running refresh is meant to show: only these rows
+// play the entrance (rows that merely moved, e.g. onto page 2, do not).
+let uploadedSinceRefresh = new Set();
+let uploadedInRefresh = null;
+// The row control that had focus when the refresh started (by file uuid), so focus stays on that file's control.
+let focusBeforeRefresh = null;
 
 const REFRESH_DEBOUNCE_MS = 300;
 const REFRESH_RETRY_MS = 500;
+const ROW_CONTROLS = 'a[href], button, input, select, textarea, [tabindex]';
 
-const rowUuids = () => new Set($('#content [data-uuid]').map((_, row) => row.getAttribute('data-uuid')).get());
+const rowByUuid = (uuid) => document.querySelector(`#content [data-uuid="${CSS.escape(uuid)}"]`);
 
 /** Nothing on the page is in the middle of something a refresh would cut short (a dialog, a row going away). */
 const pageIsIdle = () => !visiting
     && !$('.modal').filter((_, dialog) => isDialogUp(dialog)).length
     && !$('#content .is-removing').length;
 
+/** The focused control inside a file row, as the row's uuid and the control's position in that row. */
+function focusedRowControl() {
+    const element = document.activeElement;
+    const row = element?.closest('#content [data-uuid]');
+    if (!row) {
+        return null;
+    }
+
+    return { element, uuid: row.getAttribute('data-uuid'), index: [...row.querySelectorAll(ROW_CONTROLS)].indexOf(element) };
+}
+
 /**
- * Reload the current page from the server in place (Turbo morph: scroll and focus stay), once it is idle.
+ * Reload the current page from the server in place (Turbo morph: scroll stays), once it is idle.
  * Several uploads finishing together cause one refresh.
  */
 function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
@@ -294,23 +310,37 @@ function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
 
             return;
         }
-        uuidsBeforeRefresh = rowUuids();
+        uploadedInRefresh = uploadedSinceRefresh;
+        uploadedSinceRefresh = new Set();
+        focusBeforeRefresh = focusedRowControl();
         Turbo.visit(window.location.href, { action: 'replace', refresh: { method: 'morph', scroll: 'preserve' } });
     }, delay);
 }
 
-/** After a refresh, let the rows it added play their entrance (only new rows animate, see app.css). */
-function markNewRows() {
-    const before = uuidsBeforeRefresh;
-    uuidsBeforeRefresh = null;
-    if (!before) {
+/**
+ * After a refresh: let the uploaded rows it brought play their entrance (see app.css), and put focus back on the
+ * same file's control. The morph matches rows by position, so the focused element may now belong to another file.
+ */
+function afterRefresh() {
+    const uploaded = uploadedInRefresh;
+    const focus = focusBeforeRefresh;
+    uploadedInRefresh = null;
+    focusBeforeRefresh = null;
+
+    uploaded?.forEach((uuid) => rowByUuid(uuid)?.classList.add('is-new'));
+
+    // Leave focus alone if the user moved it while the page was being fetched.
+    if (!focus || (document.activeElement !== focus.element && document.activeElement !== document.body)) {
         return;
     }
-    $('#content [data-uuid]').each(function () {
-        if (!before.has(this.getAttribute('data-uuid'))) {
-            $(this).addClass('is-new');
-        }
-    });
+    const row = rowByUuid(focus.uuid);
+    const control = row && (focus.index < 0 ? row : row.querySelectorAll(ROW_CONTROLS)[focus.index]);
+    if (control) {
+        control.focus();
+    } else if (document.activeElement === focus.element) {
+        // That file is no longer on this page: do not stay on whichever file took its place.
+        document.getElementById('content')?.focus();
+    }
 }
 
 /**
@@ -318,6 +348,8 @@ function markNewRows() {
  * page (My files) is refreshed from the server, which brings the new row, the totals, the pager and the nav count.
  */
 function onUploaded(file) {
+    uploadedSinceRefresh.add(file.uuid);
+
     if (visiting) {
         refreshAfterVisit = true;
 
@@ -331,6 +363,8 @@ function onUploaded(file) {
 
         return;
     }
+    // Shown right here, no refresh needed.
+    uploadedSinceRefresh.delete(file.uuid);
 
     // Rendered by the server already (the page loaded after the file was stored): it is in the count too.
     if ($recentBody.children().filter((_, row) => row.getAttribute('data-uuid') === file.uuid).length) {
@@ -406,7 +440,7 @@ const carriesFiles = (event) => Array.from(event.originalEvent.dataTransfer?.typ
  * Set up the Upload page after Turbo rendered it (resources/js/app.js). Returns the teardown run before the next
  * render: it unbinds everything bound here (uploads already running are not affected).
  *
- * @returns {() => void}
+ * @returns {() => (Promise<void>|undefined)} see initDeleteDialog()'s destroy
  */
 export function initUploadPage() {
     const $upload = $('#upload');
@@ -474,6 +508,7 @@ export function initUploadPage() {
         $input.off(ns);
         $dropZone.off(ns).removeClass('is-over');
         $('[data-shell-upload]').off(ns);
-        destroyDeleteDialog();
+
+        return destroyDeleteDialog();
     };
 }

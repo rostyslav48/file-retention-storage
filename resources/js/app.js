@@ -152,18 +152,37 @@ function startPage() {
     teardownPage = PAGES[document.body.dataset.page]?.() ?? null;
 }
 
-/** Unbind the page script, close its dialog and stop its timers, before Turbo caches or replaces the page. */
+/**
+ * Unbind the page script, close its dialog and stop its timers, before Turbo caches or replaces the page.
+ * Returns a promise while the dialog is still finishing a transition (see initDeleteDialog()).
+ */
 function stopPage() {
     const teardown = teardownPage;
     pageBody = null;
     teardownPage = null;
-    teardown?.();
+
+    return teardown?.();
 }
 
 initUploadPanel();
 // The first page is set up at once: Turbo's first `turbo:load` only comes after the window's load event.
 startPage();
 document.addEventListener('turbo:load', startPage);
-document.addEventListener('turbo:before-cache', stopPage);
-document.addEventListener('turbo:before-render', stopPage);
+document.addEventListener('turbo:before-cache', () => stopPage());
+// A dialog caught fading in or out: the next page is shown once it has closed (at most ~450ms). Kept so that a
+// second visit started meanwhile (Back pressed twice) waits for it too.
+let dialogClosing = null;
+document.addEventListener('turbo:before-render', (event) => {
+    const closing = stopPage() ?? dialogClosing;
+    if (closing) {
+        dialogClosing = closing;
+        event.preventDefault();
+        closing.then(() => {
+            if (dialogClosing === closing) {
+                dialogClosing = null;
+            }
+            event.detail.resume();
+        });
+    }
+});
 

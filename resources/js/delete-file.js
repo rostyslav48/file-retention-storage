@@ -57,23 +57,44 @@ function focusListOrContent(list) {
     }
 }
 
-// Longer than Bootstrap's modal transition (300ms).
-const MODAL_SETTLE_MS = 500;
+/*
+ * The dialog's lifetime, from `show.bs.modal` until `hidden.bs.modal`: 'showing' (backdrop and dialog fading in),
+ * 'shown', 'hiding' (dialog and then backdrop fading out). Bootstrap's own flags miss the backdrop's fade-out, and
+ * disposing the modal while one of its transitions is pending makes Bootstrap's callback throw.
+ */
+const phases = new WeakMap();
+const tracked = new WeakSet();
 
-/** True while the dialog is shown or still fading in or out. */
-export function isDialogUp(dialogEl) {
-    return dialogEl.classList.contains('show') || dialogEl.style.display === 'block';
+// Longer than Bootstrap's longest step (backdrop 150ms + dialog 300ms): only used if a transition never reports back.
+const SETTLE_FALLBACK_MS = 1000;
+
+/** Follow the dialog's lifetime (once per element: a morph refresh keeps the element). Never unbound. */
+function trackLifetime(dialogEl) {
+    if (tracked.has(dialogEl)) {
+        return;
+    }
+    tracked.add(dialogEl);
+
+    // Another listener may still cancel the show or hide: read the outcome after the event has been handled.
+    dialogEl.addEventListener('show.bs.modal', (event) => {
+        queueMicrotask(() => !event.defaultPrevented && phases.set(dialogEl, 'showing'));
+    });
+    dialogEl.addEventListener('shown.bs.modal', () => phases.set(dialogEl, 'shown'));
+    dialogEl.addEventListener('hide.bs.modal', (event) => {
+        queueMicrotask(() => !event.defaultPrevented && phases.set(dialogEl, 'hiding'));
+    });
+    dialogEl.addEventListener('hidden.bs.modal', () => phases.delete(dialogEl));
 }
 
-/** Close a shown dialog at once (no animation) and undo what Bootstrap did to the page for it. */
-function closeNow(dialogEl) {
-    const modal = Modal.getInstance(dialogEl);
-    if (modal && isDialogUp(dialogEl)) {
-        // Bootstrap ends a running show/hide transition from a timer, which fails on a disposed instance.
-        setTimeout(() => modal.dispose(), MODAL_SETTLE_MS);
-    } else {
-        modal?.dispose();
-    }
+/** True from the moment the dialog starts to open until it has fully closed (backdrop gone). */
+export function isDialogUp(dialogEl) {
+    return phases.has(dialogEl);
+}
+
+/** Dispose the modal now and undo what Bootstrap did to the page for it. Only safe when no transition is pending. */
+function disposeNow(dialogEl) {
+    phases.delete(dialogEl);
+    Modal.getInstance(dialogEl)?.dispose();
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => backdrop.remove());
     document.body.classList.remove('modal-open');
     document.body.style.removeProperty('overflow');
@@ -85,18 +106,49 @@ function closeNow(dialogEl) {
     dialogEl.setAttribute('aria-hidden', 'true');
 }
 
+/**
+ * Close the dialog without animation. While it is fading in or out, Bootstrap still has a step queued: let that
+ * step finish first (at most ~450ms), then close. Returns a promise in that case, so the caller can hold the next
+ * page until then (Bootstrap would otherwise move a dialog that left the page into the new one to show it).
+ *
+ * @returns {Promise<void>|undefined}
+ */
+function closeNow(dialogEl) {
+    const phase = phases.get(dialogEl);
+
+    if (phase !== 'showing' && phase !== 'hiding') {
+        disposeNow(dialogEl);
+
+        return undefined;
+    }
+
+    return new Promise((resolve) => {
+        const settled = () => {
+            clearTimeout(fallback);
+            dialogEl.removeEventListener('shown.bs.modal', settled);
+            dialogEl.removeEventListener('hidden.bs.modal', settled);
+            disposeNow(dialogEl);
+            resolve();
+        };
+        const fallback = setTimeout(settled, SETTLE_FALLBACK_MS);
+        dialogEl.addEventListener('shown.bs.modal', settled);
+        dialogEl.addEventListener('hidden.bs.modal', settled);
+    });
+}
+
 let instances = 0;
 
 /**
  * Wire up the delete dialog on this page.
  *
  * Returns `destroy()`, called before Turbo renders another page (resources/js/app.js): it removes every handler and
- * observer added here and closes a dialog that is still open, so nothing is left behind or bound twice.
+ * observer added here and closes a dialog that is still open, so nothing is left behind or bound twice. If the
+ * dialog is mid-transition, `destroy()` returns a promise that settles once it is closed: render the next page then.
  *
  * @param {object} [hooks]
  * @param {() => void} [hooks.onDeleted] after the server confirmed (or the file was already gone); update page counts here
  * @param {() => void} [hooks.onEmpty] once the last row of a table body still on the page has been removed
- * @returns {() => void} destroy
+ * @returns {() => (Promise<void>|undefined)} destroy
  */
 export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = {}) {
     const dialogEl = document.getElementById('delete-dialog');
@@ -104,6 +156,8 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
     if (!dialogEl) {
         return () => {};
     }
+
+    trackLifetime(dialogEl);
 
     const ns = `.ephDelete${++instances}`;
     const listeners = new AbortController();
@@ -309,6 +363,7 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
         document.documentElement.style.removeProperty('--eph-sheet-h');
         pending = null;
         busy = false;
-        closeNow(dialogEl);
+
+        return closeNow(dialogEl);
     };
 }
