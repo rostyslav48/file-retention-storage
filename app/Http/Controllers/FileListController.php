@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\StoredFile;
+use App\Support\Retention;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
@@ -16,7 +17,7 @@ class FileListController extends Controller
     public function index(): View|RedirectResponse
     {
         $files = StoredFile::active()
-            ->latest()
+            ->latest(/** @see StoredFile::$created_at */ 'created_at')
             ->latest(/** @see StoredFile::$id */ 'id')
             ->paginate(self::PER_PAGE);
 
@@ -25,7 +26,10 @@ class FileListController extends Controller
             return redirect()->route('files.index', ['page' => $files->lastPage()]);
         }
 
-        return view('files.index', ['files' => $files]);
+        return view('files.index', [
+            'files' => $files,
+            'retentionLabel' => Retention::label(),
+        ]);
     }
 
     /**

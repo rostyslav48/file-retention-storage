@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\StoredFile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class FileListTest extends TestCase
@@ -17,18 +18,70 @@ class FileListTest extends TestCase
         $file = StoredFile::factory()->create([
             'original_name' => 'report.pdf',
             'size_bytes' => 1536 * 1024,
-            'created_at' => now()->subHours(2)->subMinutes(30),
+            'created_at' => Carbon::parse('2026-12-10 14:02:00', 'UTC'),
         ]);
+        $this->travelTo(Carbon::parse('2026-12-10 16:32:00', 'UTC'));
 
         $this->get(route('files.index'))
             ->assertOk()
+            ->assertSee('<h1 class="eph-headline">My files</h1>', false)
+            ->assertSee('1 file')
             ->assertSee('report.pdf')
-            ->assertSee('PDF')
+            ->assertSee('title="report.pdf"', false)
+            ->assertSee('eph-ficon--pdf', false)
             ->assertSee('1.5 MB')
-            ->assertSee($file->created_at->format('Y-m-d H:i').' UTC')
-            ->assertSee('21h 30m')
+            ->assertSee('Uploaded (UTC)')
+            ->assertSee('<time datetime="2026-12-10T14:02:00+00:00">10 Dec 2026, 14:02</time>', false)
             ->assertSee('href="'.route('files.download', $file->uuid).'"', false)
-            ->assertSee('data-url="'.route('files.destroy', $file->uuid).'"', false);
+            ->assertSee('aria-label="Download report.pdf"', false)
+            ->assertSee('data-url="'.route('files.destroy', $file->uuid).'"', false)
+            ->assertSee('aria-label="Delete report.pdf"', false);
+    }
+
+    public function test_each_row_has_a_lifespan_meter_with_the_countdown(): void
+    {
+        $this->freezeSecond();
+        config(['files.retention_minutes' => 1440]);
+
+        StoredFile::factory()->create(['created_at' => now()->subHours(2)->subMinutes(30)]);
+
+        $response = $this->get(route('files.index'))->assertOk();
+        $html = (string) $response->getContent();
+
+        // One meter in the table column and one in the narrow layout's second line.
+        $this->assertSame(2, substr_count($html, 'role="meter"'));
+        $this->assertSame(2, substr_count($html, 'aria-valuetext="Deleted in 21 hours 30 minutes"'));
+        $this->assertSame(2, substr_count($html, '>21 h 30 m</span>'));
+        $response
+            ->assertSee('aria-valuenow="90"', false)
+            ->assertSee('style="width: 89.58%"', false)
+            ->assertSee('data-retention-seconds="86400"', false)
+            ->assertDontSee('eph-meter--low');
+    }
+
+    public function test_a_file_in_its_last_quarter_has_a_low_meter(): void
+    {
+        $this->freezeSecond();
+        config(['files.retention_minutes' => 1440]);
+
+        StoredFile::factory()->create(['created_at' => now()->subHours(23)->subMinutes(53)]);
+
+        $html = (string) $this->get(route('files.index'))->assertOk()->getContent();
+
+        $this->assertSame(2, substr_count($html, 'eph-meter eph-meter--low'));
+        $this->assertSame(2, substr_count($html, '>7 m</span>'));
+    }
+
+    public function test_it_renders_the_delete_dialog(): void
+    {
+        StoredFile::factory()->create();
+
+        $this->get(route('files.index'))
+            ->assertOk()
+            ->assertSee('id="delete-dialog"', false)
+            ->assertSee('aria-labelledby="delete-dialog-title"', false)
+            ->assertSee('Delete this file?')
+            ->assertSee('data-confirm-delete', false);
     }
 
     public function test_it_lists_only_active_files(): void
@@ -70,11 +123,14 @@ class FileListTest extends TestCase
             ->assertSee('file-01.pdf')
             ->assertSee('file-20.pdf')
             ->assertDontSee('file-21.pdf')
+            ->assertSee('21 files')
+            ->assertSee('1–20 of 21')
             ->assertSee(route('files.index', ['page' => 2]), false);
 
         $this->get(route('files.index', ['page' => 2]))
             ->assertOk()
             ->assertSee('file-21.pdf')
+            ->assertSee('21–21 of 21')
             ->assertDontSee('file-20.pdf');
     }
 
@@ -90,10 +146,16 @@ class FileListTest extends TestCase
     {
         StoredFile::factory()->deleted()->create();
 
+        config(['files.retention_minutes' => 1440]);
+
         $this->get(route('files.index'))
             ->assertOk()
-            ->assertSee('No files yet.')
-            ->assertDontSee('<table', false);
+            ->assertSee('0 files')
+            ->assertSee('No files right now')
+            ->assertSee('Uploaded files show up here and are deleted automatically 24 hours later.')
+            ->assertSee('href="'.route('upload').'"', false)
+            ->assertDontSee('<table', false)
+            ->assertDontSee('id="delete-dialog"', false);
     }
 
     public function test_it_escapes_file_names(): void

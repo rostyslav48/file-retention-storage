@@ -1,52 +1,210 @@
-// File list page behaviour (piece P2).
+// My files page: confirm dialog, AJAX delete, row removal and the snackbar.
+import { Modal } from 'bootstrap';
 import $ from 'jquery';
+import '../css/files.css';
 
-// Long enough to read the toast before the emptied page is reloaded.
+// Long enough to read the snackbar before the emptied page is reloaded.
 const RELOAD_DELAY_MS = 1500;
+const FADE_MS = 150;
+const COLLAPSE_MS = 200;
 
+const dialogEl = document.getElementById('delete-dialog');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+// The row the dialog is about, its delete button, and how the dialog was closed.
+let pending = null;
+// True while the DELETE request runs: the dialog cannot be dismissed then.
+let busy = false;
+
+function rows() {
+    return $('#files-table-body > tr');
+}
+
+/** "“name” will be deleted now instead of in 7 m. This can't be undone." */
+function confirmText($row, name) {
+    const meter = $row.find('[data-lifespan-meter]').get(0);
+    const state = meter
+        ? window.Ephemera.meterState(meter.dataset.expiresAt, Number(meter.dataset.retentionSeconds))
+        : null;
+
+    if (state && state.secondsLeft <= 0) {
+        return `“${name}” has expired and is about to be deleted. Delete it now? This can't be undone.`;
+    }
+
+    const when = state ? ` instead of in ${state.label}` : '';
+
+    return `“${name}” will be deleted now${when}. This can't be undone.`;
+}
+
+/** Keep "23 files" and the pager's "1–20 of 23" in step with the rows on screen. */
+function decrementTotals() {
+    const $count = $('[data-files-total]');
+    const total = Math.max(0, Number($count.attr('data-files-total')) - 1);
+    $count.attr('data-files-total', total).find('[data-files-count-label]').text(`${total} ${total === 1 ? 'file' : 'files'}`);
+
+    const $range = $('.eph-pager__range');
+    const match = $range.text().trim().match(/^(\d+)–(\d+) of (\d+)$/);
+    if (match) {
+        const [, first, last, of] = match.map(Number);
+        $range.text(`${first}–${Math.max(first, last - 1)} of ${Math.max(0, of - 1)}`);
+    }
+
+    window.Ephemera.adjustActiveFileCount(-1);
+}
+
+/** Move focus somewhere sensible before the row (and the focused element in it) disappears. */
+function focusAfterRemoval($row) {
+    const $next = $row.nextAll('tr').first().length ? $row.nextAll('tr').first() : $row.prevAll('tr').first();
+
+    if ($next.length) {
+        $next.find('.js-delete-file').trigger('focus');
+    } else {
+        $('#content').trigger('focus');
+    }
+}
+
+/** Fade the row, collapse it, then drop it. Reload once the page has no rows left. */
 function removeRow($row) {
-    $row.fadeOut(400, () => {
+    if ($row.hasClass('is-removing')) {
+        return;
+    }
+
+    focusAfterRemoval($row);
+
+    const finish = () => {
         $row.remove();
 
-        if ($('#files-table-body tr').length === 0) {
+        if (rows().length === 0) {
+            // The server redirects a page past the end to the last page, so an emptied page 2 lands on page 1.
             setTimeout(() => window.location.reload(), RELOAD_DELAY_MS);
         }
-    });
+    };
+
+    $row.addClass('is-removing');
+
+    if (reducedMotion.matches) {
+        finish();
+
+        return;
+    }
+
+    setTimeout(() => {
+        const $cells = $row.children('th, td');
+        $cells.wrapInner('<div class="files-collapse"></div>');
+        $cells.css('border-bottom-color', 'transparent');
+        $cells.animate({ paddingTop: 0, paddingBottom: 0, height: 0 }, COLLAPSE_MS);
+        $cells.children('.files-collapse').slideUp(COLLAPSE_MS);
+        $.when($cells.promise(), $cells.children('.files-collapse').promise()).done(finish);
+    }, FADE_MS);
+}
+
+function setBusy(value) {
+    busy = value;
+    $(dialogEl).find('button').prop('disabled', value);
+    $(dialogEl).find('.modal-content').attr('aria-busy', value ? 'true' : null);
+}
+
+function closeDialog(request, outcome) {
+    request.outcome = outcome;
+    setBusy(false);
+    Modal.getOrCreateInstance(dialogEl).hide();
 }
 
 $(document).on('click', '.js-delete-file', function () {
     const $button = $(this);
+    const $row = $button.closest('tr');
     const name = $button.attr('data-name');
 
-    if (!window.confirm(`Delete "${name}"? This cannot be undone.`)) {
+    pending = { $button, $row, name, url: $button.attr('data-url'), outcome: 'cancelled' };
+
+    $('#delete-dialog-text').text(confirmText($row, name));
+    setBusy(false);
+    Modal.getOrCreateInstance(dialogEl).show($button[0]);
+});
+
+if (dialogEl) {
+    // Escape / backdrop clicks do nothing while the request runs.
+    dialogEl.addEventListener('hide.bs.modal', (event) => {
+        if (busy) {
+            event.preventDefault();
+        }
+    });
+
+    // Start on the safe choice.
+    dialogEl.addEventListener('shown.bs.modal', () => {
+        dialogEl.querySelector('.files-confirm__cancel').focus();
+    });
+
+    // Bootstrap's focus trap only reacts to focus landing elsewhere on the page; with nothing focusable after the
+    // dialog, Tab would leave for the browser chrome. Wrap between the two buttons instead.
+    dialogEl.addEventListener('keydown', (event) => {
+        if (event.key !== 'Tab') {
+            return;
+        }
+
+        const buttons = [...dialogEl.querySelectorAll('.files-confirm__actions button:not(:disabled)')];
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
+
+    // Bootstrap does not return focus for dialogs opened from script.
+    dialogEl.addEventListener('hidden.bs.modal', () => {
+        if (!pending) {
+            return;
+        }
+
+        const { $button, $row, outcome } = pending;
+        pending = null;
+
+        if (outcome === 'removed') {
+            removeRow($row);
+        } else if ($button.closest('body').length) {
+            $button.prop('disabled', false).trigger('focus');
+        }
+    });
+}
+
+$(document).on('click', '[data-confirm-delete]', () => {
+    if (!pending || busy) {
         return;
     }
 
-    const $row = $button.closest('tr');
-    $button.prop('disabled', true);
+    const request = pending;
+    const { name, url } = request;
+    setBusy(true);
+    request.$button.prop('disabled', true);
 
-    $.ajax({ url: $button.attr('data-url'), method: 'DELETE' })
+    $.ajax({ url, method: 'DELETE' })
         .done(() => {
-            window.showToast(`"${name}" was deleted.`, 'success');
-            removeRow($row);
+            decrementTotals();
+            window.showToast(`“${name}” deleted`, 'success');
+            closeDialog(request, 'removed');
         })
         .fail((xhr) => {
             // Already deleted or expired: the row is stale, so drop it too.
             if (xhr.status === 404) {
-                window.showToast(`"${name}" no longer exists.`, 'warning');
-                removeRow($row);
+                decrementTotals();
+                window.showToast(`“${name}” no longer exists.`, 'warning');
+                closeDialog(request, 'removed');
 
                 return;
             }
-
-            $button.prop('disabled', false);
 
             // 419: the CSRF token expired while the page was open.
             window.showToast(
                 xhr.status === 419
                     ? 'Your session has expired. Reload the page and try again.'
-                    : `Could not delete "${name}". Please try again.`,
+                    : `Could not delete “${name}”. Please try again.`,
                 'danger',
             );
+            closeDialog(request, 'failed');
         });
 });
