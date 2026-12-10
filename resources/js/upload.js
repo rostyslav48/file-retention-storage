@@ -118,6 +118,11 @@ let uploads = [];
 // Phones start with the card collapsed to its summary (desktop ignores the class).
 $panel.addClass('is-collapsed');
 
+// Below 768px snackbars stack above the card instead of covering it (upload.css reads the card's height).
+new ResizeObserver(([entry]) => {
+    document.documentElement.style.setProperty('--eph-upload-card-h', `${Math.ceil(entry.borderBoxSize[0].blockSize)}px`);
+}).observe($panel[0]);
+
 function isCollapsed() {
     return $panel.hasClass('is-collapsed');
 }

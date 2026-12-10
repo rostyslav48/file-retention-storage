@@ -376,6 +376,11 @@
     .up-item { padding: var(--space-3) var(--space-4); }
     .up-panel__list .up-item:first-child { border-top: 1px solid var(--line); }
 
+    /* Snackbars sit just above the card while it is shown, not over its buttons (height set by upload.js). */
+    body:has(.up-panel:not([hidden])) .eph-toasts {
+        bottom: calc(var(--eph-tabbar-h) + var(--eph-safe-bottom) + var(--space-3) + var(--eph-upload-card-h, 0px) + var(--space-2));
+    }
+
     .up-panel.is-collapsed .up-panel__list,
     .up-panel.is-collapsed .up-panel__foot { display: none; }
     .up-panel.is-collapsed .up-panel__bar {
