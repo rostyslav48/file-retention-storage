@@ -37,6 +37,26 @@ class LayoutTest extends TestCase
             ->assertSee(route('upload'), false);
     }
 
+    public function test_every_page_is_set_up_for_turbo_drive(): void
+    {
+        foreach (['/' => 'upload', '/files' => 'files'] as $url => $page) {
+            $html = (string) $this->get($url)->assertOk()->getContent();
+
+            // Page marker read by app.js, which starts the page script on each Turbo visit.
+            $this->assertStringContainsString('<body data-page="'.$page.'"', $html);
+            // Live data: no cached previews, no hover prefetch.
+            $this->assertStringContainsString('<meta name="turbo-cache-control" content="no-cache">', $html);
+            $this->assertStringContainsString('<meta name="turbo-prefetch" content="false">', $html);
+            // The upload panel (and its row template) and the snackbars outlive a visit on every page.
+            $this->assertMatchesRegularExpression('/<section id="upload-panel"[^>]*data-turbo-permanent/', $html);
+            $this->assertStringContainsString('id="upload-row"', $html);
+            $this->assertMatchesRegularExpression('/<div id="toast-container"[^>]*data-turbo-permanent/', $html);
+            $this->assertSame(1, substr_count($html, 'id="upload-panel"'));
+            // The skip link keeps the browser's own focus move.
+            $this->assertStringContainsString('href="#content" data-turbo="false"', $html);
+        }
+    }
+
     public function test_the_current_page_is_the_active_nav_item(): void
     {
         $upload = $this->get('/')->getContent();

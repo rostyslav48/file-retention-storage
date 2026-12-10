@@ -1,4 +1,5 @@
 // My files page: the shared delete flow, plus this page's file count, pager and reload of an emptied page.
+import * as Turbo from '@hotwired/turbo';
 import $ from 'jquery';
 import { initDeleteDialog } from './delete-file';
 import '../css/files.css';
@@ -20,8 +21,24 @@ function decrementTotals() {
     }
 }
 
-initDeleteDialog({
-    onDeleted: decrementTotals,
-    // The server redirects a page past the end to the last page, so an emptied page 2 lands on page 1.
-    onEmpty: () => setTimeout(() => window.location.reload(), RELOAD_DELAY_MS),
-});
+/**
+ * Set up My files after Turbo rendered it (resources/js/app.js). Returns the teardown run before the next render.
+ *
+ * @returns {() => void}
+ */
+export function initFilesPage() {
+    let reloadTimer = null;
+
+    const destroyDeleteDialog = initDeleteDialog({
+        onDeleted: decrementTotals,
+        // The server redirects a page past the end to the last page, so an emptied page 2 lands on page 1.
+        onEmpty: () => {
+            reloadTimer = setTimeout(() => Turbo.visit(window.location.href, { action: 'replace' }), RELOAD_DELAY_MS);
+        },
+    });
+
+    return () => {
+        clearTimeout(reloadTimer);
+        destroyDeleteDialog();
+    };
+}

@@ -360,7 +360,14 @@
 
 /* Phones: a card above the tab bar that collapses to a summary with an overall progress bar. */
 @media (max-width: 767.98px) {
-    .up.has-panel { padding-bottom: 88px; }
+    /* The panel is in the layout and can be up on any page (uploads keep going across Turbo visits): keep room for
+       it below the content, and keep My files' floating Upload button above it. */
+    body:has(.up-panel:not([hidden])) .eph-panel {
+        padding-bottom: calc(var(--eph-tabbar-h) + var(--eph-safe-bottom) + var(--space-4) + 88px);
+    }
+    body:has(.up-panel:not([hidden])) .eph-fab {
+        bottom: calc(var(--eph-tabbar-h) + var(--eph-safe-bottom) + var(--space-3) + var(--eph-upload-card-h, 0px) + var(--space-4));
+    }
 
     .up-panel {
         left: calc(var(--space-3) + var(--eph-safe-left));

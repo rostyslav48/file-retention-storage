@@ -1,3 +1,7 @@
+// Turbo Drive: links (navigation, pager) swap the page body instead of loading a new document. The layout's head and
+// this bundle stay, so every page's module is imported here and set up by the page marker (`<body data-page>`),
+// whichever page was opened first. See "Page lifecycle" at the end.
+import '@hotwired/turbo';
 import * as bootstrap from 'bootstrap';
 import $ from 'jquery';
 import {
@@ -8,6 +12,8 @@ import {
     refreshMeters,
     startMeterClock,
 } from './countdown';
+import { initFilesPage } from './files';
+import { initUploadPage, initUploadPanel } from './upload';
 
 window.bootstrap = bootstrap;
 window.$ = window.jQuery = $;
@@ -98,3 +104,66 @@ window.showToast = function (message, variant = 'success', { name, detail } = {}
     $toast.on('hidden.bs.toast', () => $toast.remove());
     bootstrap.Toast.getOrCreateInstance($toast[0], { autohide: !isError, delay: 4000 }).show();
 };
+
+/* ---------------------------------------------------------------- Turbo Drive */
+
+// File downloads redirect to storage (a presigned URL with `Content-Disposition: attachment`): let the browser follow
+// them as before instead of Turbo fetching them as a page.
+const DOWNLOAD_PATH = /^\/files\/[^/]+\/download$/;
+document.addEventListener('turbo:click', (event) => {
+    if (DOWNLOAD_PATH.test(new URL(event.detail.url).pathname)) {
+        event.preventDefault();
+    }
+});
+
+// The shell's active item switches as soon as a visit starts; the old page stays until the new one is swapped in.
+document.addEventListener('turbo:visit', (event) => {
+    const path = new URL(event.detail.url).pathname;
+    document.querySelectorAll('.eph-nav, .eph-tab').forEach((link) => {
+        const active = new URL(link.href).pathname === path;
+        link.classList.toggle('is-active', active);
+        if (active) {
+            link.setAttribute('aria-current', 'page');
+        } else {
+            link.removeAttribute('aria-current');
+        }
+    });
+});
+
+/* ---------------------------------------------------------------- Page lifecycle (Turbo Drive) */
+
+// One init per page; each returns its teardown. Shared, long-lived things (the meter clock, the upload panel and the
+// snackbars, both `data-turbo-permanent`) are set up once above and are not part of this.
+const PAGES = {
+    upload: initUploadPage,
+    files: initFilesPage,
+};
+
+// The body the current page script was set up for, and its teardown.
+let pageBody = null;
+let teardownPage = null;
+
+function startPage() {
+    if (pageBody === document.body) {
+        return;
+    }
+    stopPage();
+    pageBody = document.body;
+    teardownPage = PAGES[document.body.dataset.page]?.() ?? null;
+}
+
+/** Unbind the page script, close its dialog and stop its timers, before Turbo caches or replaces the page. */
+function stopPage() {
+    const teardown = teardownPage;
+    pageBody = null;
+    teardownPage = null;
+    teardown?.();
+}
+
+initUploadPanel();
+// The first page is set up at once: Turbo's first `turbo:load` only comes after the window's load event.
+startPage();
+document.addEventListener('turbo:load', startPage);
+document.addEventListener('turbo:before-cache', stopPage);
+document.addEventListener('turbo:before-render', stopPage);
+

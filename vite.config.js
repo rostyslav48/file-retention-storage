@@ -4,7 +4,8 @@ import laravel from 'laravel-vite-plugin';
 export default defineConfig({
     plugins: [
         laravel({
-            input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/upload.js', 'resources/js/files.js'],
+            // Page scripts (upload.js, files.js) are imported by app.js: with Turbo Drive the head is loaded once.
+            input: ['resources/css/app.css', 'resources/js/app.js'],
             refresh: true,
         }),
     ],

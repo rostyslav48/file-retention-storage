@@ -57,19 +57,59 @@ function focusListOrContent(list) {
     }
 }
 
+// Longer than Bootstrap's modal transition (300ms).
+const MODAL_SETTLE_MS = 500;
+
+/** True while the dialog is shown or still fading in or out. */
+export function isDialogUp(dialogEl) {
+    return dialogEl.classList.contains('show') || dialogEl.style.display === 'block';
+}
+
+/** Close a shown dialog at once (no animation) and undo what Bootstrap did to the page for it. */
+function closeNow(dialogEl) {
+    const modal = Modal.getInstance(dialogEl);
+    if (modal && isDialogUp(dialogEl)) {
+        // Bootstrap ends a running show/hide transition from a timer, which fails on a disposed instance.
+        setTimeout(() => modal.dispose(), MODAL_SETTLE_MS);
+    } else {
+        modal?.dispose();
+    }
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => backdrop.remove());
+    document.body.classList.remove('modal-open');
+    document.body.style.removeProperty('overflow');
+    document.body.style.removeProperty('padding-right');
+    dialogEl.classList.remove('show');
+    dialogEl.style.removeProperty('display');
+    dialogEl.removeAttribute('aria-modal');
+    dialogEl.removeAttribute('role');
+    dialogEl.setAttribute('aria-hidden', 'true');
+}
+
+let instances = 0;
+
 /**
  * Wire up the delete dialog on this page.
+ *
+ * Returns `destroy()`, called before Turbo renders another page (resources/js/app.js): it removes every handler and
+ * observer added here and closes a dialog that is still open, so nothing is left behind or bound twice.
  *
  * @param {object} [hooks]
  * @param {() => void} [hooks.onDeleted] after the server confirmed (or the file was already gone); update page counts here
  * @param {() => void} [hooks.onEmpty] once the last row of a table body still on the page has been removed
+ * @returns {() => void} destroy
  */
 export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = {}) {
     const dialogEl = document.getElementById('delete-dialog');
 
     if (!dialogEl) {
-        return;
+        return () => {};
     }
+
+    const ns = `.ephDelete${++instances}`;
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    // Set by destroy(): a DELETE still running then only reports its result, the page it was on is gone.
+    let destroyed = false;
 
     // The row the dialog is about, its delete button, and how the dialog was closed.
     let pending = null;
@@ -77,9 +117,10 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
     let busy = false;
 
     // Below 768px snackbars stack above the open bottom sheet instead of covering its buttons (delete-dialog.css).
-    new ResizeObserver(([entry]) => {
+    const sheetObserver = new ResizeObserver(([entry]) => {
         document.documentElement.style.setProperty('--eph-sheet-h', `${Math.ceil(entry.borderBoxSize[0].blockSize)}px`);
-    }).observe(dialogEl.querySelector('.modal-content'));
+    });
+    sheetObserver.observe(dialogEl.querySelector('.modal-content'));
 
     /**
      * Fade the row, collapse it, then drop it.
@@ -107,7 +148,7 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
         const finish = () => {
             $row.remove();
 
-            if (isShownIn(list, document.body) && $(list).children('tr').length === 0) {
+            if (!destroyed && isShownIn(list, document.body) && $(list).children('tr').length === 0) {
                 onEmpty();
             }
         };
@@ -150,7 +191,7 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
         onDeleted();
     }
 
-    $(document).on('click', '.js-delete-file', function () {
+    $(document).on(`click${ns}`, '.js-delete-file', function () {
         const $button = $(this);
         const $row = $button.closest('tr');
         const name = $button.attr('data-name');
@@ -167,12 +208,12 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
         if (busy) {
             event.preventDefault();
         }
-    });
+    }, { signal });
 
     // Start on the safe choice.
     dialogEl.addEventListener('shown.bs.modal', () => {
         dialogEl.querySelector('.eph-confirm__cancel').focus();
-    });
+    }, { signal });
 
     // Bootstrap's focus trap only reacts to focus landing elsewhere on the page; with nothing focusable after the
     // dialog, Tab would leave for the browser chrome. Wrap between the two buttons instead.
@@ -192,7 +233,7 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
             event.preventDefault();
             first.focus();
         }
-    });
+    }, { signal });
 
     // Bootstrap does not return focus for dialogs opened from script.
     dialogEl.addEventListener('hidden.bs.modal', () => {
@@ -210,9 +251,9 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
         } else {
             focusListOrContent(list);
         }
-    });
+    }, { signal });
 
-    $(document).on('click', '[data-confirm-delete]', () => {
+    $(document).on(`click${ns}`, '[data-confirm-delete]', () => {
         if (!pending || busy) {
             return;
         }
@@ -224,11 +265,23 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
 
         $.ajax({ url, method: 'DELETE' })
             .done(() => {
+                if (destroyed) {
+                    window.showToast(`“${name}” deleted`, 'success', { name });
+
+                    return;
+                }
                 deleted();
                 window.showToast(`“${name}” deleted`, 'success', { name });
                 closeDialog(request, 'removed');
             })
             .fail((xhr) => {
+                if (destroyed) {
+                    window.showToast(xhr.status === 404 ? `“${name}” no longer exists.` : `Could not delete “${name}”.`,
+                        xhr.status === 404 ? 'warning' : 'danger', { name });
+
+                    return;
+                }
+
                 // Already deleted or expired: the row is stale, so drop it too.
                 if (xhr.status === 404) {
                     deleted();
@@ -247,4 +300,15 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
                 closeDialog(request, 'failed');
             });
     });
+
+    return function destroy() {
+        destroyed = true;
+        $(document).off(ns);
+        listeners.abort();
+        sheetObserver.disconnect();
+        document.documentElement.style.removeProperty('--eph-sheet-h');
+        pending = null;
+        busy = false;
+        closeNow(dialogEl);
+    };
 }
