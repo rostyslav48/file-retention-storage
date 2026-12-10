@@ -33,7 +33,7 @@
                     <tbody id="files-table-body">
                         @foreach ($files as $file)
                             <tr data-uuid="{{ $file->uuid }}">
-                                <td class="text-break">{{ $file->original_name }}</td>
+                                <td class="text-break" style="min-width: 12rem">{{ $file->original_name }}</td>
                                 <td><span class="badge text-bg-secondary">{{ strtoupper($file->extension) }}</span></td>
                                 <td class="text-nowrap">{{ Number::fileSize($file->size_bytes, maxPrecision: 1) }}</td>
                                 <td class="text-nowrap">
