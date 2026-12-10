@@ -2,8 +2,9 @@
 
 A Laravel application that stores PDF and DOCX files for 24 hours.
 
-- Asynchronous upload (multi-select and drag-and-drop, per-file progress), up to 10 MB per file.
-- A management page to list, download and delete files.
+- **Upload** page: asynchronous upload (multi-select and drag-and-drop, one request per file, per-file
+  progress in an upload panel), up to 10 MB per file, plus the three most recently uploaded files.
+- **My files** page: every active file with the time it has left, download and delete (with a confirmation).
 - Files are deleted automatically 24 hours after upload.
 - Every deletion, manual or automatic, publishes an "email notification" message to RabbitMQ,
   addressed to `FILES_NOTIFY_EMAIL`. Sending the actual email is out of scope.
@@ -40,10 +41,48 @@ To run migrations by hand: `docker compose exec app php artisan migrate --force`
 
 | What | URL | Login |
 |---|---|---|
-| Upload page | http://localhost:8080 | none |
-| File management | http://localhost:8080/files | none |
+| Upload | http://localhost:8080 | none |
+| My files | http://localhost:8080/files | none |
 | RabbitMQ management UI | http://localhost:15672 | `app` / `secret` |
 | MinIO console | http://localhost:9001 | `minioadmin` / `minioadmin` |
+
+## Using the app
+
+- **Upload**: drop PDF or DOCX files on the drop zone, or click it (tap on phones) to choose files. Each file
+  uploads on its own; the upload panel shows progress, a check mark when done, or the reason a file was
+  rejected (wrong type, larger than 10 MB). New files appear at the top of **Recently uploaded**.
+- **My files**: 20 files per page, newest first. The bar in **Expires in** shows how much of the 24 hours
+  is left and turns orange in the last quarter. Download opens a short-lived link; Delete asks for
+  confirmation, then removes the file at once and sends the notification.
+- Delete also works from **Recently uploaded** on the Upload page. The sidebar (tab bar on phones) shows how
+  many files are active.
+
+![Upload page at 1440 px](docs/screenshots/upload-1440.png)
+
+![My files at 1440 px](docs/screenshots/my-files-1440.png)
+
+<img src="docs/screenshots/my-files-393.png" alt="My files on a 393 px phone" width="262">
+
+### Design notes
+
+- **Theme.** "Ephemera": dark only, built on Bootstrap 5 (`data-bs-theme="dark"`). Colour, type, spacing,
+  radius and shadow tokens are CSS custom properties in `resources/css/app.css`. Iris blue (`#a8b0ff`) is the
+  accent, green is used only for success, and orange marks files close to deletion.
+- **Type and icons.** Figtree (400/500/600) and Bootstrap Icons, bundled by Vite (no external requests).
+- **Layout.** From 768 px: a sidebar with the Upload button, navigation and the active file count, next to a
+  rounded content panel. Below 768 px: a top bar, a bottom tab bar and, on My files, a floating Upload button.
+  When the content gets narrow, tables switch to two-line rows (name, then size and time left) through
+  container queries, so the page never scrolls sideways (checked at 360, 393, 768, 1024, 1440 and 1920 px).
+- **Upload panel.** A floating card at the bottom right on wide screens. On phones, a card above the tab bar
+  that starts collapsed to its summary ("Uploading 1 of 3", "2 uploaded, 1 failed") and expands with Show/Hide.
+- **Delete dialog.** A centred 400 px dialog from 768 px, a bottom sheet below that. Focus starts on Cancel,
+  the request cannot be dismissed half-way, and a snackbar confirms the result.
+- **Motion and accessibility.** Short animations (meter fill, row removal) are switched off under
+  `prefers-reduced-motion`. Every action is keyboard reachable, focus moves to a sensible element after a row
+  is removed, and text contrast is at least 4.5:1.
+- **Code.** Blade views and components in `resources/views`; `resources/js/upload.js` (Upload page),
+  `files.js` (My files), `delete-file.js` (the shared delete flow), `countdown.js` (meters) and `app.js`
+  (shell, snackbars). Styles per page in `resources/css`. The `web` image builds them with Vite.
 
 ## Inspecting notification messages
 
@@ -166,16 +205,16 @@ HTTP endpoints:
 
 | Request | Result |
 |---|---|
-| `GET /` | Upload page |
+| `GET /` | Upload page (with the 3 most recent files) |
 | `POST /files` (field `file`) | `201` with file data, or `422` with validation errors |
-| `GET /files` | List of active files, 20 per page, newest first |
+| `GET /files` | My files: active files, 20 per page, newest first |
 | `GET /files/{uuid}/download` | `302` to a short-lived presigned storage URL; `404` if not active |
 | `DELETE /files/{uuid}` | `204`, or `404` if not active |
 
 **Upload.** The type is detected from the file's contents, not its name. The file is streamed to storage
 as `files/{uuid}.{ext}`, then the database row is inserted; if the insert fails, the object is removed.
 
-**Deletion** (`App\Services\FileDeleter`, shared by the delete button and the sweep):
+**Deletion** (`App\Services\FileDeleter`, shared by the delete buttons on both pages and the sweep):
 
 1. Delete the object from storage. If that fails, nothing else changes and it can be retried.
 2. In a transaction, soft-delete the row and record `deletion_reason`. Only one of any concurrent

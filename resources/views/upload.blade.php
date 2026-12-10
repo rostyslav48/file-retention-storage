@@ -90,11 +90,11 @@
                             </td>
                             <td class="up-row__size">{{ Illuminate\Support\Number::fileSize($file->size_bytes, maxPrecision: 1) }}</td>
                             <td class="up-row__meter"><x-lifespan-meter :expires-at="$file->expires_at" /></td>
+                            {{-- No whitespace between the buttons, like the rows upload.js builds (the cell is not a flex box). --}}
                             <td class="up-row__actions">
                                 <a class="eph-iconbtn" href="{{ route('files.download', $file->uuid) }}" aria-label="Download {{ $file->original_name }}">
                                     <i class="bi bi-download" aria-hidden="true"></i>
-                                </a>
-                                <x-delete-file-button :file="$file" />
+                                </a><x-delete-file-button :file="$file" />
                             </td>
                         </tr>
                     @endforeach

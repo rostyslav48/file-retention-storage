@@ -44,6 +44,20 @@ function focusAfterRemoval($row) {
 }
 
 /**
+ * The dialog's row left the page while the dialog was open (an upload pushed it out of "Recently uploaded"):
+ * focus the first row still in that list, or the page content when none is left.
+ */
+function focusListOrContent(list) {
+    const $first = isShownIn(list, document.body) ? $(list).children('tr:not(.is-removing)').first() : $();
+
+    if ($first.length) {
+        $first.find('.js-delete-file').trigger('focus');
+    } else {
+        $('#content').trigger('focus');
+    }
+}
+
+/**
  * Wire up the delete dialog on this page.
  *
  * @param {object} [hooks]
@@ -72,8 +86,8 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
      *
      * `list` is the table body the row was in when its dialog opened. The page may change the list while the dialog
      * is open (Upload's "Recently uploaded" drops its oldest row when an upload finishes), so:
-     * - a row that is no longer in that list is already off screen: there is nothing to animate, no focus to move,
-     *   and it says nothing about whether the list is empty;
+     * - a row that is no longer in that list is already off screen: there is nothing to animate, focus goes to the
+     *   list's first row (or the page content), and it says nothing about whether the list is empty;
      * - "is the list empty" is read from the live list once the row is gone, never from the removed row.
      */
     function removeRow($row, list) {
@@ -83,6 +97,7 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
 
         if (!isShownIn($row[0], list)) {
             $row.remove();
+            focusListOrContent(list);
 
             return;
         }
@@ -192,6 +207,8 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
             removeRow($row, list);
         } else if ($button.closest('body').length) {
             $button.prop('disabled', false).trigger('focus');
+        } else {
+            focusListOrContent(list);
         }
     });
 
