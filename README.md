@@ -58,9 +58,10 @@ To run migrations by hand: `docker compose exec app php artisan migrate --force`
   many files are active.
 - **Preview**: click (tap) anywhere on a file row in My files or Recently uploaded, or Tab to the file name and
   press Enter, to open the file in a popup; Download and Delete in the row keep their own action. PDFs render
-  page by page. On wide screens the popup opens at fit to width with zoom from 50 to 300 %; on phones it is
-  full screen with pinch to zoom. Word (DOCX) files have no preview yet (coming later): the popup says so and
-  offers Download to open the file. Escape or Close returns to the row. If the file expired or was deleted meanwhile, the popup closes, the row
+  page by page. Word (DOCX) files get a simplified preview: the text, tables, lists and images are laid out
+  as HTML, so the layout may differ from Word, and a notice above the pages says so (Download gives the
+  original). On wide screens the popup opens at fit to width with zoom from 50 to 300 %; on phones it is
+  full screen with pinch to zoom. Escape or Close returns to the row. If the file expired or was deleted meanwhile, the popup closes, the row
   goes away and a snackbar says so.
 
 ![Upload page at 1440 px](docs/screenshots/upload-1440.png)
@@ -92,10 +93,11 @@ To run migrations by hand: `docker compose exec app php artisan migrate --force`
 - **Motion and accessibility.** Short animations play only for new rows (meter fill, highlight) and for row
   removal, and are switched off under `prefers-reduced-motion`. Every action is keyboard reachable, focus
   moves to a sensible element after a row is removed, and text contrast is at least 4.5:1.
-- **Preview popup.** A native `<dialog>`: 1040 px over a 60 % scrim from 768 px, full screen below. pdf.js is
-  loaded with `import()` only when a PDF preview opens, so the first page load does not carry it. For a Word
-  file the popup only sends a `HEAD` to the content URL (to notice a file that is gone) and loads no document
-  code. HTML pages carry a strict Content-Security-Policy (same origin only, no inline script).
+- **Preview popup.** A native `<dialog>`: 1040 px over a 60 % scrim from 768 px, full screen below. pdf.js and
+  docx-preview are each loaded with `import()` only when a preview of that type opens, so the first page load
+  carries neither. A Word document is rendered into a shadow root inside a paint-contained frame, so it cannot
+  paint over the popup's controls. HTML pages carry a strict Content-Security-Policy (same origin only, no
+  inline script).
 - **Code.** Blade views and components in `resources/views`; `resources/js/upload.js` (Upload page),
   `files.js` (My files), `delete-file.js` (the shared delete flow), `file-preview.js` (opening the preview from
   rows) with the viewer in `resources/js/preview/`, `countdown.js` (meters) and `app.js` (shell, snackbars,
@@ -288,8 +290,12 @@ are hidden and return 404 immediately, even before the sweep has removed them.
   nothing (the file stays listed), preview answers 503, and the sweep logs the file and retries it next
   minute. Download links are signed locally, so they still work while storage is down (the browser then
   fails to reach storage).
-- **No Word preview yet.** Word files open the popup's "Preview not available" state with a Download button;
-  a DOCX preview is planned as a separate feature.
+- **Word preview is simplified and meant for local, single-user use.** docx-preview approximates Word's
+  layout (fonts, page breaks and floating objects can differ). Its output gets a minimal clean-up (no script,
+  frame or plugin elements, no event handlers or `javascript:` links) and its CSS is not filtered: the
+  Content-Security-Policy is what blocks a document from loading anything from another origin. That fits an
+  app where the person who uploads a file is the one who views it; a shared or public deployment would need
+  stricter handling of documents from other people.
 - **Third-party MinIO image.** `pgsty/minio` (a community build) is used because the official MinIO images
   could no longer be pulled. Any S3-compatible storage can be used instead through the `AWS_*` variables.
 - **Local setup, not production-hardened.** Debug mode is on, there is no TLS, and the default passwords
