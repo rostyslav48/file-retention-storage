@@ -7,6 +7,10 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Sessions for SESSION_DRIVER=database (CSRF on upload and delete depends on them).
  * The app has no user accounts: `user_id` is the framework's session column and always stays null.
+ *
+ * The file keeps its original name `create_users_table` on purpose: databases migrated before
+ * users were removed have it recorded in `migrations`, so they skip it instead of trying to
+ * create `sessions` again. Renaming it breaks `migrate` on every existing database.
  */
 return new class extends Migration
 {
