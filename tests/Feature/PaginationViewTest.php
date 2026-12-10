@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Tests\TestCase;
 
 class PaginationViewTest extends TestCase
@@ -22,6 +23,11 @@ class PaginationViewTest extends TestCase
             $page,
             ['path' => 'http://localhost/files'],
         );
+    }
+
+    public function test_ephemera_view_is_the_default_pagination_view(): void
+    {
+        $this->assertSame('vendor.pagination.ephemera', Paginator::$defaultView);
     }
 
     public function test_first_page_shows_the_range_and_a_next_link(): void

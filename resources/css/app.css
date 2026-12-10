@@ -59,7 +59,11 @@
     /* Mobile chrome heights. */
     --eph-topbar-h: 64px;
     --eph-tabbar-h: 80px;
+    /* viewport-fit=cover: keep the chrome and content clear of notches and the home indicator. */
+    --eph-safe-top: env(safe-area-inset-top, 0px);
+    --eph-safe-right: env(safe-area-inset-right, 0px);
     --eph-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --eph-safe-left: env(safe-area-inset-left, 0px);
 }
 
 /* ---------- Bootstrap overrides ---------- */
@@ -249,6 +253,7 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
     background: var(--accent);
     color: var(--on-accent);
     border-radius: var(--radius-l);
+    gap: 10px;
     padding: 16px 24px 16px 18px;
     box-shadow: var(--shadow-1);
 }
@@ -356,7 +361,6 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
 
 .eph-brand {
     display: inline-flex;
-    align-self: flex-start;
     align-items: center;
     border-radius: var(--radius-m);
     gap: 10px;
@@ -409,16 +413,18 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
 
 /* Mobile (< 768px): top bar, full-width panel, bottom tab bar. */
 .eph-topbar {
+    box-sizing: content-box;
     height: var(--eph-topbar-h);
-    padding: 0 var(--space-4);
+    padding: var(--eph-safe-top) calc(var(--space-4) + var(--eph-safe-right)) 0 calc(var(--space-4) + var(--eph-safe-left));
     display: flex;
     align-items: center;
 }
 
 .eph-panel {
-    min-height: calc(100dvh - var(--eph-topbar-h));
+    min-height: calc(100dvh - var(--eph-topbar-h) - var(--eph-safe-top));
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-    padding: 20px var(--space-4) calc(var(--eph-tabbar-h) + var(--eph-safe-bottom) + var(--space-4));
+    padding: 20px calc(var(--space-4) + var(--eph-safe-right)) calc(var(--eph-tabbar-h) + var(--eph-safe-bottom) + var(--space-4))
+        calc(var(--space-4) + var(--eph-safe-left));
 }
 
 .eph-tabbar {
@@ -428,7 +434,8 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
     bottom: 0;
     z-index: 1030;
     height: calc(var(--eph-tabbar-h) + var(--eph-safe-bottom));
-    padding: 10px var(--space-6) calc(var(--space-4) + var(--eph-safe-bottom));
+    padding: 10px calc(var(--space-6) + var(--eph-safe-right)) calc(var(--space-4) + var(--eph-safe-bottom))
+        calc(var(--space-6) + var(--eph-safe-left));
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
@@ -459,7 +466,7 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
 
 .eph-fab {
     position: fixed;
-    right: var(--space-4);
+    right: calc(var(--space-4) + var(--eph-safe-right));
     bottom: calc(var(--eph-tabbar-h) + var(--eph-safe-bottom) + var(--space-4));
     z-index: 1030;
     width: 56px;
@@ -480,7 +487,7 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
         display: grid;
         grid-template-columns: var(--space-sidebar) minmax(0, 1fr);
         align-items: start;
-        padding: var(--space-4) var(--space-4) var(--space-4) 0;
+        padding: var(--space-4) calc(var(--space-4) + var(--eph-safe-right)) var(--space-4) var(--eph-safe-left);
     }
 
     .eph-topbar,
@@ -495,7 +502,7 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
         gap: 6px;
         padding: 0 var(--space-3) 0 var(--space-4);
     }
-    .eph-side .eph-brand { padding: 6px var(--space-3) 14px; }
+    .eph-side .eph-brand { align-self: flex-start; padding: 6px var(--space-3) 14px; }
     .eph-side__upload { padding-bottom: 10px; }
 
     .eph-panel {
@@ -559,12 +566,12 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
 @media (max-width: 767.98px) {
     /* Above the tab bar; leave room for the floating Upload button when it is shown. */
     .eph-toasts {
-        left: var(--space-3);
-        right: var(--space-3);
+        left: calc(var(--space-3) + var(--eph-safe-left));
+        right: calc(var(--space-3) + var(--eph-safe-right));
         bottom: calc(var(--eph-tabbar-h) + var(--eph-safe-bottom) + var(--space-4));
         max-width: none;
     }
-    .eph-fab ~ .eph-toasts { right: 84px; }
+    .eph-fab ~ .eph-toasts { right: calc(84px + var(--eph-safe-right)); }
 }
 
 /* ---------- Accessibility ---------- */
