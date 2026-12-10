@@ -1,5 +1,33 @@
 <?php
 
+/*
+| Bounds on every call to S3/MinIO, so a hung storage cannot hold a PHP worker for
+| as long as it stalls. Guzzle (used by the AWS SDK) applies them per attempt:
+| - connect_timeout: seconds to open the TCP connection.
+| - timeout: seconds for the whole request through cURL. That covers upload,
+|   delete and the preview too: with `stream_reads` off (Laravel's default) the
+|   preview fetches the whole object before its response starts, so a stall
+|   mid-object ends in a clean 503, never in a cut-off body.
+| - read_timeout: the longest pause between two reads. Used only by streamed
+|   reads (`stream_reads` on), so it is set for safety, not relied upon.
+| A 10 MB object (the upload limit) moves in well under a second on the Docker
+| network, so 20 s leaves wide headroom while still failing fast.
+| Retries multiply the wait: the worst case is about max_attempts x (connect +
+| timeout) = 2 x (5 + 20) = 50 s with the defaults, under nginx's 60 s, so the
+| user sees the app's own error instead of a gateway timeout. The SDK's own
+| default is 3 attempts.
+| Presigned download URLs are signed locally and never contact storage.
+*/
+$s3Http = [
+    'connect_timeout' => (float) env('AWS_CONNECT_TIMEOUT', 5),
+    'timeout' => (float) env('AWS_TIMEOUT', 20),
+    'read_timeout' => (float) env('AWS_TIMEOUT', 20),
+];
+$s3Retries = [
+    'mode' => 'standard',
+    'max_attempts' => (int) env('AWS_MAX_ATTEMPTS', 2),
+];
+
 return [
 
     /*
@@ -56,6 +84,8 @@ return [
             'bucket' => env('AWS_BUCKET'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => (bool) env('AWS_USE_PATH_STYLE_ENDPOINT', true),
+            'http' => $s3Http,
+            'retries' => $s3Retries,
             'visibility' => 'private',
             'throw' => true,
             'report' => false,
@@ -71,6 +101,8 @@ return [
             'bucket' => env('AWS_BUCKET'),
             'endpoint' => env('AWS_PUBLIC_ENDPOINT', env('AWS_ENDPOINT')),
             'use_path_style_endpoint' => (bool) env('AWS_USE_PATH_STYLE_ENDPOINT', true),
+            'http' => $s3Http,
+            'retries' => $s3Retries,
             'visibility' => 'private',
             'throw' => true,
             'report' => false,

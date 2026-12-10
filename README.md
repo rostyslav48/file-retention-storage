@@ -158,6 +158,8 @@ Set in `.env`, then apply with `docker compose up -d`.
 | `MINIO_PORT` | `9000` | Host port of storage (update `AWS_PUBLIC_ENDPOINT` to match) |
 | `MINIO_CONSOLE_PORT` / `RABBITMQ_UI_PORT` | `9001` / `15672` | Host ports of the admin UIs |
 | `AWS_PUBLIC_ENDPOINT` | `http://localhost:9000` | Storage address **as the browser sees it**; used for download links |
+| `AWS_CONNECT_TIMEOUT` / `AWS_TIMEOUT` | `5` / `20` | Seconds to connect to storage / for one whole storage request (upload, delete, reading a file for preview) |
+| `AWS_MAX_ATTEMPTS` | `2` | Tries per storage call. A hung storage fails after about attempts × (connect + request timeout), 50 s by default, below nginx's 60 s |
 
 The credentials and `APP_KEY` in `.env.example` are for local development only.
 
@@ -262,6 +264,11 @@ are hidden and return 404 immediately, even before the sweep has removed them.
   documents and templates, password-protected documents, packages with more than 4096 zip entries, and
   packages whose `[Content_Types].xml` is larger than 64 KB or encoded in UTF-16 (both unusual). The limits
   protect against crafted files that would tie up the server. Contents are not scanned for malware.
+- **Storage outages fail slowly, not forever.** If storage stops answering, an upload, delete or preview
+  waits up to about 50 s (see `AWS_TIMEOUT`), then fails cleanly: upload and delete answer 500 and change
+  nothing (the file stays listed), preview answers 503, and the sweep logs the file and retries it next
+  minute. Download links are signed locally, so they still work while storage is down (the browser then
+  fails to reach storage).
 - **Third-party MinIO image.** `pgsty/minio` (a community build) is used because the official MinIO images
   could no longer be pulled. Any S3-compatible storage can be used instead through the `AWS_*` variables.
 - **Local setup, not production-hardened.** Debug mode is on, there is no TLS, and the default passwords

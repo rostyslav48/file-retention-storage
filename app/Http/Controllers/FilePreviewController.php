@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\StoredFile;
 use App\Support\ContentDisposition;
+use Aws\Exception\AwsException;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -70,11 +71,17 @@ class FilePreviewController extends Controller
             return $stream;
         }
 
-        try {
-            $missing = ! $disk->exists($file->storageKey());
-        } catch (Throwable $e) {
+        // Storage that did not answer in time will not answer a second probe either: skip it,
+        // so a hung storage costs one timeout, not two.
+        if (isset($error) && $this->isConnectionError($error)) {
             $missing = false;
-            $error ??= $e;
+        } else {
+            try {
+                $missing = ! $disk->exists($file->storageKey());
+            } catch (Throwable $e) {
+                $missing = false;
+                $error ??= $e;
+            }
         }
 
         Log::error($missing ? 'Preview object is missing from storage.' : 'Preview could not read from storage.', [
@@ -83,5 +90,17 @@ class FilePreviewController extends Controller
         ]);
 
         abort($missing ? 404 : 503);
+    }
+
+    /** Storage could not be reached or did not answer in time (as opposed to an S3 error response). */
+    private function isConnectionError(Throwable $e): bool
+    {
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof AwsException && $cause->isConnectionError()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
