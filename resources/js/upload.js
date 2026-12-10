@@ -1,19 +1,13 @@
 // Upload page: one AJAX request per file. Progress shows in the upload panel; a successful upload is
 // prepended to "Recently uploaded" from the 201 JSON and bumps the shell's active-file count.
+//
+// With Turbo Drive the panel lives in the layout (`data-turbo-permanent`), so it and the requests behind it outlive
+// the page: an upload keeps going when the user switches to My files, and the page shown when it finishes is updated
+// (see onUploaded). initUploadPanel() runs once; initUploadPage() runs on every visit to Upload (resources/js/app.js).
+import * as Turbo from '@hotwired/turbo';
 import $ from 'jquery';
-import { initDeleteDialog } from './delete-file';
+import { initDeleteDialog, isDialogUp } from './delete-file';
 import '../css/upload.css';
-
-const $upload = $('#upload');
-const $dropZone = $('#drop-zone');
-const $input = $('#file-input');
-
-const url = $upload.data('url');
-const destroyUrlTemplate = String($upload.data('destroy-url'));
-const maxBytes = Number($upload.data('max-bytes'));
-const recentLimit = Number($upload.data('recent-limit'));
-const extensionsByMime = $upload.data('extensions');
-const tooLargeMessage = `The file must not be larger than ${$upload.data('max-size')}.`;
 
 const RING_CIRCUMFERENCE = 50.27;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -56,11 +50,11 @@ function fileIcon(extension) {
 
 /* ---------------------------------------------------------------- Recently uploaded */
 
-const $recentBody = $('[data-recent-body]');
-
 /** Add a row built from the upload's 201 JSON at the top of "Recently uploaded", keeping at most `recentLimit`. */
-function prependRecent(file) {
-    const extension = extensionsByMime?.[file.mime_type] ?? file.original_name.split('.').pop();
+function prependRecent($upload, $recentBody, file) {
+    const destroyUrlTemplate = String($upload.data('destroy-url'));
+    const recentLimit = Number($upload.data('recent-limit'));
+    const extension = $upload.data('extensions')?.[file.mime_type] ?? file.original_name.split('.').pop();
 
     const $name = $('<th scope="row" class="up-row__name"></th>').append(
         $('<div class="up-row__file"></div>').append(
@@ -100,29 +94,19 @@ function toggleRecentEmpty(empty) {
     $('[data-recent-empty]').prop('hidden', !empty);
 }
 
-// Delete from "Recently uploaded" through the same dialog as My files.
-initDeleteDialog({ onEmpty: () => toggleRecentEmpty(true) });
+/* ---------------------------------------------------------------- Upload panel (permanent, set up once) */
 
-/* ---------------------------------------------------------------- Upload panel */
-
-const $panel = $('#upload-panel');
-const $panelList = $('[data-panel-list]');
-const $panelTitle = $('[data-panel-title]');
-const $panelSummary = $('[data-panel-summary]');
-const $panelBar = $('[data-panel-bar]');
-const $panelFoot = $('[data-panel-foot]');
-const $toggle = $('[data-panel-toggle]');
+// Set by initUploadPanel(); the elements are `data-turbo-permanent`, so they stay the same across visits.
+let $panel = $();
+let $panelList = $();
+let $panelTitle = $();
+let $panelSummary = $();
+let $panelBar = $();
+let $panelFoot = $();
+let $toggle = $();
 
 /** @type {{ $row: JQuery, state: 'uploading'|'done'|'error', progress: number }[]} */
 let uploads = [];
-
-// Phones start with the card collapsed to its summary (desktop ignores the class).
-$panel.addClass('is-collapsed');
-
-// Below 768px snackbars stack above the card instead of covering it (upload.css reads the card's height).
-new ResizeObserver(([entry]) => {
-    document.documentElement.style.setProperty('--eph-upload-card-h', `${Math.ceil(entry.borderBoxSize[0].blockSize)}px`);
-}).observe($panel[0]);
 
 function isCollapsed() {
     return $panel.hasClass('is-collapsed');
@@ -166,13 +150,11 @@ function setCollapsed(collapsed) {
 
 function showPanel() {
     $panel.prop('hidden', false);
-    $upload.addClass('has-panel');
 }
 
 /** Hide the panel and forget finished uploads; ones still running keep going and come back with the next file. */
 function closePanel() {
     $panel.prop('hidden', true);
-    $upload.removeClass('has-panel');
 
     uploads = uploads.filter((upload) => {
         if (upload.state !== 'uploading') {
@@ -184,17 +166,51 @@ function closePanel() {
     renderPanel();
 }
 
-$('[data-panel-close]').on('click', closePanel);
-$toggle.on('click', (event) => {
-    event.stopPropagation();
-    setCollapsed(!isCollapsed());
-});
-// On phones the whole header toggles the card, as in the mockup.
-$('[data-panel-head]').on('click', (event) => {
-    if ($toggle.is(':visible') && !$(event.target).closest('button').length) {
-        setCollapsed(!isCollapsed());
+/** Bind the panel once, on the first page load. Its elements are permanent, so the handlers stay with them. */
+export function initUploadPanel() {
+    $panel = $('#upload-panel');
+    if (!$panel.length) {
+        return;
     }
-});
+    $panelList = $panel.find('[data-panel-list]');
+    $panelTitle = $panel.find('[data-panel-title]');
+    $panelSummary = $panel.find('[data-panel-summary]');
+    $panelBar = $panel.find('[data-panel-bar]');
+    $panelFoot = $panel.find('[data-panel-foot]');
+    $toggle = $panel.find('[data-panel-toggle]');
+
+    // Phones start with the card collapsed to its summary (desktop ignores the class).
+    $panel.addClass('is-collapsed');
+
+    // Below 768px snackbars and the floating Upload button stay above the card (upload.css reads its height).
+    new ResizeObserver(([entry]) => {
+        document.documentElement.style.setProperty('--eph-upload-card-h', `${Math.ceil(entry.borderBoxSize[0].blockSize)}px`);
+    }).observe($panel[0]);
+
+    $panel.find('[data-panel-close]').on('click', closePanel);
+    $toggle.on('click', (event) => {
+        event.stopPropagation();
+        setCollapsed(!isCollapsed());
+    });
+    // On phones the whole header toggles the card, as in the mockup.
+    $panel.find('[data-panel-head]').on('click', (event) => {
+        if ($toggle.is(':visible') && !$(event.target).closest('button').length) {
+            setCollapsed(!isCollapsed());
+        }
+    });
+
+    document.addEventListener('turbo:visit', () => {
+        visiting = true;
+    });
+    document.addEventListener('turbo:load', () => {
+        visiting = false;
+        afterRefresh();
+        if (refreshAfterVisit) {
+            refreshAfterVisit = false;
+            scheduleRefresh();
+        }
+    });
+}
 
 function addPanelRow(file) {
     const $row = $($('#upload-row').prop('content').firstElementChild.cloneNode(true));
@@ -246,6 +262,118 @@ function finishUpload(upload, succeeded, message = '') {
     renderPanel();
 }
 
+/* ---------------------------------------------------------------- Showing a finished upload on the current page */
+
+// True from the start of a Turbo visit until the new page has loaded.
+let visiting = false;
+// An upload finished while a visit was under way: the page being fetched may have been rendered without it.
+let refreshAfterVisit = false;
+let refreshTimer = null;
+// Files stored since the last refresh started, and those the running refresh is meant to show: only these rows
+// play the entrance (rows that merely moved, e.g. onto page 2, do not).
+let uploadedSinceRefresh = new Set();
+let uploadedInRefresh = null;
+// The row control that had focus when the refresh started (by file uuid), so focus stays on that file's control.
+let focusBeforeRefresh = null;
+
+const REFRESH_DEBOUNCE_MS = 300;
+const REFRESH_RETRY_MS = 500;
+const ROW_CONTROLS = 'a[href], button, input, select, textarea, [tabindex]';
+
+const rowByUuid = (uuid) => document.querySelector(`#content [data-uuid="${CSS.escape(uuid)}"]`);
+
+/** Nothing on the page is in the middle of something a refresh would cut short (a dialog, a row going away). */
+const pageIsIdle = () => !visiting
+    && !$('.modal').filter((_, dialog) => isDialogUp(dialog)).length
+    && !$('#content .is-removing').length;
+
+/** The focused control inside a file row, as the row's uuid and the control's position in that row. */
+function focusedRowControl() {
+    const element = document.activeElement;
+    const row = element?.closest('#content [data-uuid]');
+    if (!row) {
+        return null;
+    }
+
+    return { element, uuid: row.getAttribute('data-uuid'), index: [...row.querySelectorAll(ROW_CONTROLS)].indexOf(element) };
+}
+
+/**
+ * Reload the current page from the server in place (Turbo morph: scroll stays), once it is idle.
+ * Several uploads finishing together cause one refresh.
+ */
+function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+        if (!pageIsIdle()) {
+            scheduleRefresh(REFRESH_RETRY_MS);
+
+            return;
+        }
+        uploadedInRefresh = uploadedSinceRefresh;
+        uploadedSinceRefresh = new Set();
+        focusBeforeRefresh = focusedRowControl();
+        Turbo.visit(window.location.href, { action: 'replace', refresh: { method: 'morph', scroll: 'preserve' } });
+    }, delay);
+}
+
+/**
+ * After a refresh: let the uploaded rows it brought play their entrance (see app.css), and put focus back on the
+ * same file's control. The morph matches rows by position, so the focused element may now belong to another file.
+ */
+function afterRefresh() {
+    const uploaded = uploadedInRefresh;
+    const focus = focusBeforeRefresh;
+    uploadedInRefresh = null;
+    focusBeforeRefresh = null;
+
+    uploaded?.forEach((uuid) => rowByUuid(uuid)?.classList.add('is-new'));
+
+    // Leave focus alone if the user moved it while the page was being fetched.
+    if (!focus || (document.activeElement !== focus.element && document.activeElement !== document.body)) {
+        return;
+    }
+    const row = rowByUuid(focus.uuid);
+    const control = row && (focus.index < 0 ? row : row.querySelectorAll(ROW_CONTROLS)[focus.index]);
+    if (control) {
+        control.focus();
+    } else if (document.activeElement === focus.element) {
+        // That file is no longer on this page: do not stay on whichever file took its place.
+        document.getElementById('content')?.focus();
+    }
+}
+
+/**
+ * A file was stored (201). On Upload its row goes to the top of "Recently uploaded" at once, as before. Any other
+ * page (My files) is refreshed from the server, which brings the new row, the totals, the pager and the nav count.
+ */
+function onUploaded(file) {
+    uploadedSinceRefresh.add(file.uuid);
+
+    if (visiting) {
+        refreshAfterVisit = true;
+
+        return;
+    }
+
+    const $upload = $('#upload');
+    const $recentBody = $upload.find('[data-recent-body]');
+    if (!$recentBody.length) {
+        scheduleRefresh();
+
+        return;
+    }
+    // Shown right here, no refresh needed.
+    uploadedSinceRefresh.delete(file.uuid);
+
+    // Rendered by the server already (the page loaded after the file was stored): it is in the count too.
+    if ($recentBody.children().filter((_, row) => row.getAttribute('data-uuid') === file.uuid).length) {
+        return;
+    }
+    prependRecent($upload, $recentBody, file);
+    window.Ephemera.adjustActiveFileCount(1);
+}
+
 /* ---------------------------------------------------------------- Uploading */
 
 function errorMessage(xhr) {
@@ -266,7 +394,7 @@ function errorMessage(xhr) {
     return 'Upload failed. Please try again.';
 }
 
-function uploadFile(file) {
+function uploadFile(file, { url, maxBytes, tooLargeMessage }) {
     const upload = addPanelRow(file);
 
     // Checked again by the server; this only avoids sending a file that cannot be accepted.
@@ -299,59 +427,88 @@ function uploadFile(file) {
     })
         .done((response) => {
             finishUpload(upload, true);
-            prependRecent(response.data);
-            window.Ephemera.adjustActiveFileCount(1);
+            onUploaded(response.data);
         })
         .fail((xhr) => finishUpload(upload, false, errorMessage(xhr)));
 }
 
-function uploadFiles(files) {
-    Array.from(files).forEach(uploadFile);
-}
-
-$input.on('change', () => {
-    uploadFiles($input[0].files);
-    // Allow choosing the same file again.
-    $input.val('');
-});
-
-// On this page the shell's Upload button opens the file picker instead of reloading the page.
-$('[data-shell-upload]').on('click', (event) => {
-    event.preventDefault();
-    $input.trigger('click');
-});
-
-/* ---------------------------------------------------------------- Drag and drop */
+/* ---------------------------------------------------------------- Upload page (every visit) */
 
 const carriesFiles = (event) => Array.from(event.originalEvent.dataTransfer?.types ?? []).includes('Files');
 
-// A file dropped next to the drop zone must not make the browser open it and leave the page.
-$(document).on('dragover drop', (event) => {
-    if (carriesFiles(event)) {
-        event.preventDefault();
-    }
-});
+/**
+ * Set up the Upload page after Turbo rendered it (resources/js/app.js). Returns the teardown run before the next
+ * render: it unbinds everything bound here (uploads already running are not affected).
+ *
+ * @returns {() => (Promise<void>|undefined)} see initDeleteDialog()'s destroy
+ */
+export function initUploadPage() {
+    const $upload = $('#upload');
+    const $dropZone = $('#drop-zone');
+    const $input = $('#file-input');
+    const ns = '.ephUploadPage';
 
-$dropZone
-    .on('dragenter dragover', (event) => {
-        if (!carriesFiles(event)) {
-            return;
-        }
-        event.preventDefault();
-        event.originalEvent.dataTransfer.dropEffect = 'copy';
+    const config = {
+        url: $upload.data('url'),
+        maxBytes: Number($upload.data('max-bytes')),
+        tooLargeMessage: `The file must not be larger than ${$upload.data('max-size')}.`,
+    };
+    const uploadFiles = (files) => Array.from(files).forEach((file) => uploadFile(file, config));
 
-        const count = Array.from(event.originalEvent.dataTransfer.items ?? []).filter((item) => item.kind === 'file').length;
-        $('[data-drag-count]').text(count > 0 ? plural(count, 'file', 'files') : '');
-        $dropZone.addClass('is-over');
-    })
-    .on('dragleave', (event) => {
-        // Moving onto a child element also fires dragleave.
-        if (!$dropZone[0].contains(event.originalEvent.relatedTarget)) {
-            $dropZone.removeClass('is-over');
-        }
-    })
-    .on('drop', (event) => {
-        event.preventDefault();
-        $dropZone.removeClass('is-over');
-        uploadFiles(event.originalEvent.dataTransfer.files);
+    // Delete from "Recently uploaded" through the same dialog as My files.
+    const destroyDeleteDialog = initDeleteDialog({ onEmpty: () => toggleRecentEmpty(true) });
+
+    $input.on(`change${ns}`, () => {
+        uploadFiles($input[0].files);
+        // Allow choosing the same file again.
+        $input.val('');
     });
+
+    // On this page the shell's Upload button opens the file picker instead of reloading the page.
+    $('[data-shell-upload]').on(`click${ns}`, (event) => {
+        event.preventDefault();
+        $input.trigger('click');
+    });
+
+    /* Drag and drop */
+
+    // A file dropped next to the drop zone must not make the browser open it and leave the page.
+    $(document).on(`dragover${ns} drop${ns}`, (event) => {
+        if (carriesFiles(event)) {
+            event.preventDefault();
+        }
+    });
+
+    $dropZone
+        .on(`dragenter${ns} dragover${ns}`, (event) => {
+            if (!carriesFiles(event)) {
+                return;
+            }
+            event.preventDefault();
+            event.originalEvent.dataTransfer.dropEffect = 'copy';
+
+            const count = Array.from(event.originalEvent.dataTransfer.items ?? []).filter((item) => item.kind === 'file').length;
+            $('[data-drag-count]').text(count > 0 ? plural(count, 'file', 'files') : '');
+            $dropZone.addClass('is-over');
+        })
+        .on(`dragleave${ns}`, (event) => {
+            // Moving onto a child element also fires dragleave.
+            if (!$dropZone[0].contains(event.originalEvent.relatedTarget)) {
+                $dropZone.removeClass('is-over');
+            }
+        })
+        .on(`drop${ns}`, (event) => {
+            event.preventDefault();
+            $dropZone.removeClass('is-over');
+            uploadFiles(event.originalEvent.dataTransfer.files);
+        });
+
+    return () => {
+        $(document).off(ns);
+        $input.off(ns);
+        $dropZone.off(ns).removeClass('is-over');
+        $('[data-shell-upload]').off(ns);
+
+        return destroyDeleteDialog();
+    };
+}

@@ -68,7 +68,13 @@ To run migrations by hand: `docker compose exec app php artisan migrate --force`
 - **Theme.** "Ephemera": dark only, built on Bootstrap 5 (`data-bs-theme="dark"`). Colour, type, spacing,
   radius and shadow tokens are CSS custom properties in `resources/css/app.css`. Iris blue (`#a8b0ff`) is the
   accent, green is used only for success, and orange marks files close to deletion.
-- **Type and icons.** Figtree (400/500/600) and Bootstrap Icons, bundled by Vite (no external requests).
+- **Type and icons.** Figtree (400/500/600) and Bootstrap Icons, bundled by Vite (no external requests). The
+  layout preloads the font files and Figtree uses `font-display: optional` with a size-matched fallback, so
+  the first paint already has the final fonts and nothing moves (layout shift 0 on first load).
+- **Navigation.** Turbo Drive (`@hotwired/turbo`, bundled): links and the pager swap the page body without
+  reloading the document, with a 3 px accent progress bar for slow visits. Pages are never shown from Turbo's
+  cache (back/forward fetches them again), so lists are always current. The upload panel and the snackbars
+  stay across pages: an upload keeps going on My files, and the page refreshes in place when it finishes.
 - **Layout.** From 768 px: a sidebar with the Upload button, navigation and the active file count, next to a
   rounded content panel. Below 768 px: a top bar, a bottom tab bar and, on My files, a floating Upload button.
   When the content gets narrow, tables switch to two-line rows (name, then size and time left) through
@@ -77,12 +83,14 @@ To run migrations by hand: `docker compose exec app php artisan migrate --force`
   that starts collapsed to its summary ("Uploading 1 of 3", "2 uploaded, 1 failed") and expands with Show/Hide.
 - **Delete dialog.** A centred 400 px dialog from 768 px, a bottom sheet below that. Focus starts on Cancel,
   the request cannot be dismissed half-way, and a snackbar confirms the result.
-- **Motion and accessibility.** Short animations (meter fill, row removal) are switched off under
-  `prefers-reduced-motion`. Every action is keyboard reachable, focus moves to a sensible element after a row
-  is removed, and text contrast is at least 4.5:1.
+- **Motion and accessibility.** Short animations play only for new rows (meter fill, highlight) and for row
+  removal, and are switched off under `prefers-reduced-motion`. Every action is keyboard reachable, focus
+  moves to a sensible element after a row is removed, and text contrast is at least 4.5:1.
 - **Code.** Blade views and components in `resources/views`; `resources/js/upload.js` (Upload page),
   `files.js` (My files), `delete-file.js` (the shared delete flow), `countdown.js` (meters) and `app.js`
-  (shell, snackbars). Styles per page in `resources/css`. The `web` image builds them with Vite.
+  (shell, snackbars, Turbo). `app.js` imports every page script and starts the one named by
+  `<body data-page>` on each visit; each returns a teardown that runs before Turbo renders the next page.
+  Styles per page in `resources/css`. The `web` image builds them with Vite.
 
 ## Inspecting notification messages
 

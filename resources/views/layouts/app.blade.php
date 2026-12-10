@@ -1,6 +1,13 @@
 @php
     $onUpload = request()->routeIs('upload');
     $onFiles = request()->routeIs('files.*');
+    // Fonts used above the fold, preloaded so the first paint already uses them (no font swap; app.css).
+    $preloadFonts = [
+        'node_modules/@fontsource/figtree/files/figtree-latin-400-normal.woff2',
+        'node_modules/@fontsource/figtree/files/figtree-latin-500-normal.woff2',
+        'node_modules/@fontsource/figtree/files/figtree-latin-600-normal.woff2',
+        'node_modules/bootstrap-icons/font/fonts/bootstrap-icons.woff2',
+    ];
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-bs-theme="dark">
@@ -10,12 +17,19 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="color-scheme" content="dark">
     <meta name="theme-color" content="#131416">
+    {{-- Turbo Drive (resources/js/app.js): pages show live data, so never show a cached copy (back/forward fetches the
+         page again) and don't prefetch links on hover. --}}
+    <meta name="turbo-cache-control" content="no-cache">
+    <meta name="turbo-prefetch" content="false">
     <title>@yield('title', 'Files') · Ephemera</title>
+    @foreach ($preloadFonts as $font)
+        <link rel="preload" href="{{ Vite::asset($font) }}" as="font" type="font/woff2" crossorigin>
+    @endforeach
+    {{-- Every page's script is in app.js and starts by `data-page` on <body>. --}}
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    @stack('scripts')
 </head>
-<body data-retention-seconds="{{ $retentionSeconds }}">
-    <a class="visually-hidden-focusable eph-skip" href="#content">Skip to content</a>
+<body data-page="{{ $onUpload ? 'upload' : ($onFiles ? 'files' : '') }}" data-retention-seconds="{{ $retentionSeconds }}">
+    <a class="visually-hidden-focusable eph-skip" href="#content" data-turbo="false">Skip to content</a>
 
     <div class="eph-shell">
         {{-- < 768px: top bar with the app name. --}}
@@ -75,7 +89,10 @@
         </a>
     @endif
 
-    {{-- Use window.showToast(message, variant, { name, detail }) to add a snackbar (resources/js/app.js). --}}
-    <div id="toast-container" class="eph-toasts" aria-live="polite"></div>
+    @include('layouts.partials.upload-panel')
+
+    {{-- Use window.showToast(message, variant, { name, detail }) to add a snackbar (resources/js/app.js).
+         Permanent, so a snackbar stays up while the user moves to another page. --}}
+    <div id="toast-container" class="eph-toasts" aria-live="polite" data-turbo-permanent></div>
 </body>
 </html>

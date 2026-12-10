@@ -2,10 +2,6 @@
 
 @section('title', 'My files')
 
-@push('scripts')
-    @vite('resources/js/files.js')
-@endpush
-
 @php
     $total = $files->total();
 @endphp
