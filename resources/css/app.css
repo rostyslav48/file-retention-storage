@@ -552,6 +552,9 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
 .eph-snack__text--name { display: flex; white-space: nowrap; }
 .eph-snack__text--name > span { flex: none; }
 .eph-snack__text--name > .eph-snack__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Message line + a reason below it that wraps freely (showToast's `detail`). */
+.eph-snack__body { flex: 1; min-width: 0; }
+.eph-snack__detail { overflow-wrap: anywhere; }
 .eph-snack__close {
     flex: none;
     display: grid;

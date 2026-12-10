@@ -278,6 +278,13 @@
     overflow: hidden;
 }
 .up-panel[hidden] { display: none; }
+/* Desktop: snackbars (bottom left) stop 16px short of the shown panel (bottom right), so a long one never slides
+   under it on narrow windows. Below 768px the card spans the width and snackbars stack above it instead. */
+@media (min-width: 768px) {
+    body:has(.up-panel:not([hidden])) .eph-toasts {
+        max-width: min(420px, calc(100vw - var(--space-6) - var(--eph-safe-left) - 360px - 40px - var(--eph-safe-right) - var(--space-4)));
+    }
+}
 .up-panel__head {
     display: flex;
     align-items: center;

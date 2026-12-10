@@ -75,7 +75,7 @@
         </a>
     @endif
 
-    {{-- Use window.showToast(message, variant) to add a snackbar. --}}
+    {{-- Use window.showToast(message, variant, { name, detail }) to add a snackbar (resources/js/app.js). --}}
     <div id="toast-container" class="eph-toasts" aria-live="polite"></div>
 </body>
 </html>

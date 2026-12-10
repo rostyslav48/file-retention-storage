@@ -89,7 +89,8 @@ function prependRecent(file) {
     );
 
     $recentBody.prepend($row);
-    $recentBody.children().slice(recentLimit).remove();
+    // A row being deleted (fading out) is already on its way out: don't count it, or one row too many goes.
+    $recentBody.children('tr:not(.is-removing)').slice(recentLimit).remove();
 
     toggleRecentEmpty(false);
 }
@@ -236,7 +237,7 @@ function finishUpload(upload, succeeded, message = '') {
         if (succeeded) {
             window.showToast(`“${name}” uploaded`, 'success', { name });
         } else {
-            window.showToast(`“${name}”: ${message}`, 'danger');
+            window.showToast(`“${name}” was not uploaded.`, 'danger', { name, detail: message });
         }
         uploads = uploads.filter((item) => item !== upload);
         upload.$row.remove();

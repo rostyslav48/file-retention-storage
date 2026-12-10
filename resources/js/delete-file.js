@@ -25,6 +25,11 @@ function confirmText($row, name) {
     return `“${name}” will be deleted now${when}. This can't be undone.`;
 }
 
+/** True while `element` is attached to the page inside `container`. */
+function isShownIn(element, container) {
+    return Boolean(element && container && element.isConnected && container.contains(element));
+}
+
 /** Move focus somewhere sensible before the row (and the focused element in it) disappears. */
 function focusAfterRemoval($row) {
     const $next = $row.nextAll('tr:not(.is-removing)').first().length
@@ -43,7 +48,7 @@ function focusAfterRemoval($row) {
  *
  * @param {object} [hooks]
  * @param {() => void} [hooks.onDeleted] after the server confirmed (or the file was already gone); update page counts here
- * @param {() => void} [hooks.onEmpty] once the last row of its table body has been removed
+ * @param {() => void} [hooks.onEmpty] once the last row of a table body still on the page has been removed
  */
 export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = {}) {
     const dialogEl = document.getElementById('delete-dialog');
@@ -57,19 +62,37 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
     // True while the DELETE request runs: the dialog cannot be dismissed then.
     let busy = false;
 
-    /** Fade the row, collapse it, then drop it. */
-    function removeRow($row) {
+    // Below 768px snackbars stack above the open bottom sheet instead of covering its buttons (delete-dialog.css).
+    new ResizeObserver(([entry]) => {
+        document.documentElement.style.setProperty('--eph-sheet-h', `${Math.ceil(entry.borderBoxSize[0].blockSize)}px`);
+    }).observe(dialogEl.querySelector('.modal-content'));
+
+    /**
+     * Fade the row, collapse it, then drop it.
+     *
+     * `list` is the table body the row was in when its dialog opened. The page may change the list while the dialog
+     * is open (Upload's "Recently uploaded" drops its oldest row when an upload finishes), so:
+     * - a row that is no longer in that list is already off screen: there is nothing to animate, no focus to move,
+     *   and it says nothing about whether the list is empty;
+     * - "is the list empty" is read from the live list once the row is gone, never from the removed row.
+     */
+    function removeRow($row, list) {
         if ($row.hasClass('is-removing')) {
+            return;
+        }
+
+        if (!isShownIn($row[0], list)) {
+            $row.remove();
+
             return;
         }
 
         focusAfterRemoval($row);
 
-        const $body = $row.parent();
         const finish = () => {
             $row.remove();
 
-            if ($body.children('tr').length === 0) {
+            if (isShownIn(list, document.body) && $(list).children('tr').length === 0) {
                 onEmpty();
             }
         };
@@ -117,7 +140,7 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
         const $row = $button.closest('tr');
         const name = $button.attr('data-name');
 
-        pending = { $button, $row, name, url: $button.attr('data-url'), outcome: 'cancelled' };
+        pending = { $button, $row, list: $row.parent()[0], name, url: $button.attr('data-url'), outcome: 'cancelled' };
 
         $('#delete-dialog-text').text(confirmText($row, name));
         setBusy(false);
@@ -162,11 +185,11 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
             return;
         }
 
-        const { $button, $row, outcome } = pending;
+        const { $button, $row, list, outcome } = pending;
         pending = null;
 
         if (outcome === 'removed') {
-            removeRow($row);
+            removeRow($row, list);
         } else if ($button.closest('body').length) {
             $button.prop('disabled', false).trigger('focus');
         }
@@ -199,12 +222,11 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
                 }
 
                 // 419: the CSRF token expired while the page was open.
-                window.showToast(
-                    xhr.status === 419
-                        ? 'Your session has expired. Reload the page and try again.'
-                        : `Could not delete “${name}”. Please try again.`,
-                    'danger',
-                );
+                if (xhr.status === 419) {
+                    window.showToast('Your session has expired. Reload the page and try again.', 'danger');
+                } else {
+                    window.showToast(`Could not delete “${name}”.`, 'danger', { name, detail: 'Please try again.' });
+                }
                 closeDialog(request, 'failed');
             });
     });

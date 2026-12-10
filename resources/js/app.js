@@ -60,12 +60,13 @@ const TOAST_ICONS = {
  *
  * Pass the file name in `options.name` when the message quotes it: the message then stays on one line and only
  * the name is cut short with an ellipsis, so "“Very long … name.pdf” deleted" keeps its verb.
+ * `options.detail` (e.g. an error's reason) goes on its own line(s) below and is never cut short.
  *
  * @param {string} message plain text (not HTML)
  * @param {'success'|'danger'|'warning'|'info'} variant
- * @param {{ name?: string }} [options]
+ * @param {{ name?: string, detail?: string }} [options]
  */
-window.showToast = function (message, variant = 'success', { name } = {}) {
+window.showToast = function (message, variant = 'success', { name, detail } = {}) {
     const isError = variant === 'danger';
     const $text = $('<div class="eph-snack__text"></div>');
     const at = name ? message.indexOf(name) : -1;
@@ -80,12 +81,16 @@ window.showToast = function (message, variant = 'success', { name } = {}) {
         );
     }
 
+    const $body = detail
+        ? $('<div class="eph-snack__body"></div>').append($text, $('<div class="eph-snack__detail"></div>').text(detail))
+        : $text;
+
     const $toast = $('<div class="toast eph-snack" aria-atomic="true"></div>')
         .attr('role', isError ? 'alert' : 'status')
         .attr('data-variant', variant)
         .append(
             $('<i class="bi eph-snack__icon" aria-hidden="true"></i>').addClass(TOAST_ICONS[variant] ?? TOAST_ICONS.info),
-            $text,
+            $body,
             '<button type="button" class="eph-snack__close" data-bs-dismiss="toast" aria-label="Dismiss"><i class="bi bi-x-lg" aria-hidden="true"></i></button>',
         );
 

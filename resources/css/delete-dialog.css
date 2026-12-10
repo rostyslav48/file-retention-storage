@@ -51,4 +51,11 @@ table tbody tr.is-removing > * { opacity: 0; transition: opacity 150ms ease; }
     }
     .eph-confirm__actions { flex-direction: column-reverse; padding-top: 6px; }
     .eph-confirm__actions .eph-btn { min-height: 48px; font-size: 15px; }
+
+    /* Snackbars (z-index above modals) sit just above the open sheet, never over its buttons; the sheet's height is
+       set by delete-file.js. The id outranks the pages' own snackbar offsets (e.g. above the upload card). */
+    body:has(.eph-confirm.show) #toast-container {
+        right: calc(var(--space-3) + var(--eph-safe-right));
+        bottom: calc(var(--eph-sheet-h, 0px) + var(--space-2));
+    }
 }
