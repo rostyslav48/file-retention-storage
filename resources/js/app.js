@@ -58,17 +58,34 @@ const TOAST_ICONS = {
  * Show a snackbar (a restyled Bootstrap toast) in the bottom-left corner.
  * The variant sets the icon and whether it stays: errors stay until closed, the rest hide after 4 s.
  *
+ * Pass the file name in `options.name` when the message quotes it: the message then stays on one line and only
+ * the name is cut short with an ellipsis, so "“Very long … name.pdf” deleted" keeps its verb.
+ *
  * @param {string} message plain text (not HTML)
  * @param {'success'|'danger'|'warning'|'info'} variant
+ * @param {{ name?: string }} [options]
  */
-window.showToast = function (message, variant = 'success') {
+window.showToast = function (message, variant = 'success', { name } = {}) {
     const isError = variant === 'danger';
+    const $text = $('<div class="eph-snack__text"></div>');
+    const at = name ? message.indexOf(name) : -1;
+
+    if (at === -1) {
+        $text.text(message);
+    } else {
+        $text.addClass('eph-snack__text--name').append(
+            $('<span></span>').text(message.slice(0, at)),
+            $('<span class="eph-snack__name"></span>').text(name),
+            $('<span></span>').text(message.slice(at + name.length)),
+        );
+    }
+
     const $toast = $('<div class="toast eph-snack" aria-atomic="true"></div>')
         .attr('role', isError ? 'alert' : 'status')
         .attr('data-variant', variant)
         .append(
             $('<i class="bi eph-snack__icon" aria-hidden="true"></i>').addClass(TOAST_ICONS[variant] ?? TOAST_ICONS.info),
-            $('<div class="eph-snack__text"></div>').text(message),
+            $text,
             '<button type="button" class="eph-snack__close" data-bs-dismiss="toast" aria-label="Dismiss"><i class="bi bi-x-lg" aria-hidden="true"></i></button>',
         );
 

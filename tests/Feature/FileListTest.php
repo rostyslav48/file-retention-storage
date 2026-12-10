@@ -81,6 +81,7 @@ class FileListTest extends TestCase
             ->assertSee('id="delete-dialog"', false)
             ->assertSee('aria-labelledby="delete-dialog-title"', false)
             ->assertSee('Delete this file?')
+            ->assertSee('class="eph-btn eph-btn--text eph-confirm__cancel"', false)
             ->assertSee('data-confirm-delete', false);
     }
 

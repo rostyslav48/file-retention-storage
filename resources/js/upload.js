@@ -1,6 +1,7 @@
 // Upload page: one AJAX request per file. Progress shows in the upload panel; a successful upload is
 // prepended to "Recently uploaded" from the 201 JSON and bumps the shell's active-file count.
 import $ from 'jquery';
+import { initDeleteDialog } from './delete-file';
 import '../css/upload.css';
 
 const $upload = $('#upload');
@@ -8,6 +9,7 @@ const $dropZone = $('#drop-zone');
 const $input = $('#file-input');
 
 const url = $upload.data('url');
+const destroyUrlTemplate = String($upload.data('destroy-url'));
 const maxBytes = Number($upload.data('max-bytes'));
 const recentLimit = Number($upload.data('recent-limit'));
 const extensionsByMime = $upload.data('extensions');
@@ -43,10 +45,13 @@ function formatUploadedAt(iso) {
 
 function fileIcon(extension) {
     const ext = String(extension).toLowerCase();
+    const label = ext.toUpperCase().slice(0, 4);
 
+    // Same classes as <x-file-icon>.
     return $('<span class="eph-ficon" aria-hidden="true"></span>')
         .addClass(['pdf', 'docx'].includes(ext) ? `eph-ficon--${ext}` : '')
-        .text(ext.toUpperCase().slice(0, 4));
+        .toggleClass('eph-ficon--long', label.length > 3)
+        .text(label);
 }
 
 /* ---------------------------------------------------------------- Recently uploaded */
@@ -66,6 +71,12 @@ function prependRecent(file) {
     const $download = $('<a class="eph-iconbtn"><i class="bi bi-download" aria-hidden="true"></i></a>')
         .attr('href', file.download_url)
         .attr('aria-label', `Download ${file.original_name}`);
+    // Same markup as <x-delete-file-button>.
+    const $delete = $('<button type="button" class="eph-iconbtn eph-iconbtn--danger js-delete-file" aria-haspopup="dialog">'
+        + '<i class="bi bi-trash3" aria-hidden="true"></i></button>')
+        .attr('data-url', destroyUrlTemplate.replace('__uuid__', encodeURIComponent(file.uuid)))
+        .attr('data-name', file.original_name)
+        .attr('aria-label', `Delete ${file.original_name}`);
 
     const $row = $('<tr class="up-row is-new"></tr>').attr('data-uuid', file.uuid).append(
         $name,
@@ -74,15 +85,22 @@ function prependRecent(file) {
         ),
         $('<td class="up-row__size"></td>').text(formatFileSize(file.size_bytes)),
         $('<td class="up-row__meter"></td>').append(window.Ephemera.buildLifespanMeter(file.expires_at)),
-        $('<td class="up-row__actions"></td>').append($download),
+        $('<td class="up-row__actions"></td>').append($download, $delete),
     );
 
     $recentBody.prepend($row);
     $recentBody.children().slice(recentLimit).remove();
 
-    $('[data-recent-table], [data-recent-more]').prop('hidden', false);
-    $('[data-recent-empty]').prop('hidden', true);
+    toggleRecentEmpty(false);
 }
+
+function toggleRecentEmpty(empty) {
+    $('[data-recent-table], [data-recent-more]').prop('hidden', empty);
+    $('[data-recent-empty]').prop('hidden', !empty);
+}
+
+// Delete from "Recently uploaded" through the same dialog as My files.
+initDeleteDialog({ onEmpty: () => toggleRecentEmpty(true) });
 
 /* ---------------------------------------------------------------- Upload panel */
 
@@ -115,6 +133,8 @@ function renderPanel() {
         title = `Uploading ${done} of ${total}`;
     } else if (done === 0) {
         title = `${plural(failed, 'upload', 'uploads')} failed`;
+    } else if (failed > 0) {
+        title = `${done} uploaded, ${failed} failed`;
     } else {
         title = `${plural(done, 'upload', 'uploads')} complete`;
     }
@@ -123,7 +143,8 @@ function renderPanel() {
     }
 
     const action = isCollapsed() ? 'Show' : 'Hide';
-    $panelSummary.text(failed > 0 && done + pending > 0 ? `${failed} failed · ${action}` : action);
+    // Once finished, the title already counts the failures.
+    $panelSummary.text(failed > 0 && pending > 0 ? `${failed} failed · ${action}` : action);
 
     const overall = total === 0 ? 0 : uploads.reduce((sum, upload) => sum + upload.progress, 0) / total;
     $panelBar.css('width', `${Math.round(overall)}%`);
@@ -207,7 +228,11 @@ function finishUpload(upload, succeeded, message = '') {
     // Closed while this one was still running: report the result as a snackbar instead.
     if ($panel.prop('hidden')) {
         const name = upload.$row.find('.up-item__name').text();
-        window.showToast(succeeded ? `"${name}" uploaded` : `"${name}": ${message}`, succeeded ? 'success' : 'danger');
+        if (succeeded) {
+            window.showToast(`“${name}” uploaded`, 'success', { name });
+        } else {
+            window.showToast(`“${name}”: ${message}`, 'danger');
+        }
         uploads = uploads.filter((item) => item !== upload);
         upload.$row.remove();
     }

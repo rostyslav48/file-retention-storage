@@ -77,14 +77,7 @@
                                        aria-label="Download {{ $file->original_name }}">
                                         <i class="bi bi-download" aria-hidden="true"></i>
                                     </a>
-                                    <button type="button"
-                                            class="eph-iconbtn eph-iconbtn--danger js-delete-file"
-                                            data-url="{{ route('files.destroy', $file->uuid) }}"
-                                            data-name="{{ $file->original_name }}"
-                                            aria-label="Delete {{ $file->original_name }}"
-                                            aria-haspopup="dialog">
-                                        <i class="bi bi-trash3" aria-hidden="true"></i>
-                                    </button>
+                                    <x-delete-file-button :file="$file" />
                                 </div>
                             </td>
                         </tr>
@@ -95,20 +88,6 @@
 
         {{ $files->links() }}
 
-        {{-- Centred dialog on desktop, bottom sheet below 768px (resources/css/files.css). --}}
-        <div class="modal fade files-confirm" id="delete-dialog" tabindex="-1"
-             aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-text" aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered">
-                <div class="modal-content">
-                    <span class="files-confirm__handle" aria-hidden="true"></span>
-                    <h2 class="modal-title eph-headline" id="delete-dialog-title">Delete this file?</h2>
-                    <p class="files-confirm__text" id="delete-dialog-text"></p>
-                    <div class="files-confirm__actions">
-                        <button type="button" class="eph-btn eph-btn--text files-confirm__cancel" data-bs-dismiss="modal">Cancel</button>
-                        <button type="button" class="eph-btn files-confirm__delete" data-confirm-delete>Delete</button>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <x-delete-dialog />
     @endif
 @endsection

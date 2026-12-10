@@ -184,11 +184,12 @@
     font: 500 12px/16px var(--font-sans);
     color: var(--text-muted);
 }
-.up-table thead th:nth-child(1) { width: 40%; }
-.up-table thead th:nth-child(2) { width: 18%; }
+.up-table thead th:nth-child(1) { width: 38%; }
+.up-table thead th:nth-child(2) { width: 17%; }
 .up-table thead th:nth-child(3) { width: 10%; }
-.up-table thead th:nth-child(4) { width: 22%; }
-.up-table thead th:nth-child(5) { width: 10%; }
+.up-table thead th:nth-child(4) { width: 20%; }
+/* Download + Delete. */
+.up-table thead th:nth-child(5) { width: 112px; }
 .up-table tbody tr:last-child > * { border-bottom: 0; }
 .up-row > * { transition: background-color var(--ease-standard); }
 .up-row:hover > * { background: var(--surface-2); }
@@ -204,8 +205,7 @@
     text-overflow: ellipsis;
 }
 .up-table .up-row__actions {
-    padding-top: var(--space-1);
-    padding-bottom: var(--space-1);
+    padding: var(--space-1) var(--space-3);
     text-align: right;
     white-space: nowrap;
 }
@@ -227,7 +227,7 @@
     .up-row {
         position: relative;
         display: grid;
-        grid-template-columns: 40px auto minmax(0, 1fr) 44px;
+        grid-template-columns: 40px auto minmax(0, 1fr) auto;
         grid-template-rows: auto auto;
         column-gap: var(--space-2);
         row-gap: 6px;

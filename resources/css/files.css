@@ -128,10 +128,6 @@
     .files-actions { opacity: 1; }
 }
 
-/* Row removal (resources/js/files.js). */
-.files-table tbody tr.is-removing > * { opacity: 0; transition: opacity 150ms ease; }
-.files-collapse { overflow: hidden; }
-
 /* ---------- Pager ---------- */
 .files + .eph-pager { margin-top: var(--space-4); }
 
@@ -166,51 +162,4 @@
     .files-empty__icon .bi { font-size: 32px; }
     .files-empty__title { margin-top: 6px; font-size: 22px; line-height: 28px; }
     .files-empty__cta { min-height: 44px; padding: 12px 24px; margin-top: 10px; }
-}
-
-/* ---------- Confirm delete ---------- */
-.files-confirm .modal-dialog { max-width: 400px; }
-.files-confirm .modal-content {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-6);
-}
-.files-confirm .modal-title { margin: 0; }
-.files-confirm__handle { display: none; }
-.files-confirm__text { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
-.files-confirm__actions { display: flex; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-2); }
-.files-confirm__delete { background: var(--danger); color: var(--danger-wash); }
-.files-confirm__delete:hover,
-.files-confirm__delete:focus-visible { background: var(--danger); color: var(--danger-wash); filter: brightness(1.06); }
-.files-confirm__delete:disabled,
-.files-confirm__cancel:disabled { opacity: 0.6; cursor: progress; }
-
-/* < 768px: bottom sheet. */
-@media (max-width: 767.98px) {
-    .files-confirm .modal-dialog,
-    .files-confirm .modal-dialog-centered {
-        max-width: none;
-        min-height: 100%;
-        margin: 0;
-        align-items: flex-end;
-    }
-    .files-confirm.fade .modal-dialog { transform: translateY(100%); transition: transform var(--ease-panel); }
-    .files-confirm.show .modal-dialog { transform: none; }
-    .files-confirm .modal-content {
-        gap: 14px;
-        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-        padding: var(--space-3) calc(20px + var(--eph-safe-right)) calc(28px + var(--eph-safe-bottom))
-            calc(20px + var(--eph-safe-left));
-    }
-    .files-confirm__handle {
-        display: block;
-        align-self: center;
-        width: 32px;
-        height: 4px;
-        border-radius: var(--radius-s);
-        background: var(--line-strong);
-    }
-    .files-confirm__actions { flex-direction: column-reverse; padding-top: 6px; }
-    .files-confirm__actions .eph-btn { min-height: 48px; font-size: 15px; }
 }
