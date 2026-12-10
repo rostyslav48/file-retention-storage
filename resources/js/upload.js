@@ -6,7 +6,8 @@
 // (see onUploaded). initUploadPanel() runs once; initUploadPage() runs on every visit to Upload (resources/js/app.js).
 import * as Turbo from '@hotwired/turbo';
 import $ from 'jquery';
-import { initDeleteDialog, isDialogUp } from './delete-file';
+import { initDeleteDialog, isDialogUp, removeFileRow } from './delete-file';
+import { initFilePreview, isPreviewOpen } from './file-preview';
 import '../css/upload.css';
 
 const RING_CIRCUMFERENCE = 50.27;
@@ -50,6 +51,21 @@ function fileIcon(extension) {
 
 /* ---------------------------------------------------------------- Recently uploaded */
 
+/** The file name that opens the preview, from the upload's 201 JSON. Same markup as <x-preview-file-button>. */
+function previewButton(file) {
+    return $('<button type="button" class="up-row__label eph-rowbtn js-preview-file" aria-haspopup="dialog"></button>')
+        .attr({
+            title: file.original_name,
+            'data-name': file.original_name,
+            'data-mime': file.mime_type,
+            'data-size': formatFileSize(file.size_bytes),
+            'data-expires-at': file.expires_at,
+            'data-content-url': file.content_url,
+            'data-download-url': file.download_url,
+        })
+        .text(file.original_name);
+}
+
 /** Add a row built from the upload's 201 JSON at the top of "Recently uploaded", keeping at most `recentLimit`. */
 function prependRecent($upload, $recentBody, file) {
     const destroyUrlTemplate = String($upload.data('destroy-url'));
@@ -59,7 +75,7 @@ function prependRecent($upload, $recentBody, file) {
     const $name = $('<th scope="row" class="up-row__name"></th>').append(
         $('<div class="up-row__file"></div>').append(
             fileIcon(extension),
-            $('<span class="up-row__label"></span>').attr('title', file.original_name).text(file.original_name),
+            previewButton(file),
         ),
     );
     const $download = $('<a class="eph-iconbtn"><i class="bi bi-download" aria-hidden="true"></i></a>')
@@ -202,6 +218,12 @@ export function initUploadPanel() {
     document.addEventListener('turbo:visit', () => {
         visiting = true;
     });
+    // Registered before app.js's own listener (which tears the page down), so focus is read as the user left it.
+    document.addEventListener('turbo:before-render', () => {
+        if (refreshing) {
+            focusBeforeRefresh = focusedRowControl();
+        }
+    });
     document.addEventListener('turbo:load', () => {
         visiting = false;
         afterRefresh();
@@ -273,7 +295,10 @@ let refreshTimer = null;
 // play the entrance (rows that merely moved, e.g. onto page 2, do not).
 let uploadedSinceRefresh = new Set();
 let uploadedInRefresh = null;
-// The row control that had focus when the refresh started (by file uuid), so focus stays on that file's control.
+// True from the start of an in-place refresh until its page has loaded.
+let refreshing = false;
+// The row control that had focus just before the refreshed page was rendered (by file uuid), so focus stays on that
+// file's control. Read at `turbo:before-render`, not when the refresh starts: focus may move while the page is fetched.
 let focusBeforeRefresh = null;
 
 const REFRESH_DEBOUNCE_MS = 300;
@@ -282,8 +307,12 @@ const ROW_CONTROLS = 'a[href], button, input, select, textarea, [tabindex]';
 
 const rowByUuid = (uuid) => document.querySelector(`#content [data-uuid="${CSS.escape(uuid)}"]`);
 
-/** Nothing on the page is in the middle of something a refresh would cut short (a dialog, a row going away). */
+/**
+ * Nothing on the page is in the middle of something a refresh would cut short (a dialog, the preview, a row going
+ * away). A refresh renders the page again, and every render first closes the page's dialogs (resources/js/app.js).
+ */
 const pageIsIdle = () => !visiting
+    && !isPreviewOpen()
     && !$('.modal').filter((_, dialog) => isDialogUp(dialog)).length
     && !$('#content .is-removing').length;
 
@@ -312,7 +341,7 @@ function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
         }
         uploadedInRefresh = uploadedSinceRefresh;
         uploadedSinceRefresh = new Set();
-        focusBeforeRefresh = focusedRowControl();
+        refreshing = true;
         Turbo.visit(window.location.href, { action: 'replace', refresh: { method: 'morph', scroll: 'preserve' } });
     }, delay);
 }
@@ -326,10 +355,11 @@ function afterRefresh() {
     const focus = focusBeforeRefresh;
     uploadedInRefresh = null;
     focusBeforeRefresh = null;
+    refreshing = false;
 
     uploaded?.forEach((uuid) => rowByUuid(uuid)?.classList.add('is-new'));
 
-    // Leave focus alone if the user moved it while the page was being fetched.
+    // Leave focus alone if something else took it while the page was rendered.
     if (!focus || (document.activeElement !== focus.element && document.activeElement !== document.body)) {
         return;
     }
@@ -455,8 +485,19 @@ export function initUploadPage() {
     };
     const uploadFiles = (files) => Array.from(files).forEach((file) => uploadFile(file, config));
 
+    let active = true;
+    const showEmpty = () => toggleRecentEmpty(true);
+
     // Delete from "Recently uploaded" through the same dialog as My files.
-    const destroyDeleteDialog = initDeleteDialog({ onEmpty: () => toggleRecentEmpty(true) });
+    const destroyDeleteDialog = initDeleteDialog({ onEmpty: showEmpty });
+
+    // Preview from "Recently uploaded"; a file found gone meanwhile loses its row as after a delete.
+    const destroyPreview = initFilePreview({
+        onGone: ($row) => {
+            window.Ephemera.adjustActiveFileCount(-1);
+            removeFileRow($row, $row.parent()[0], { focusOn: '.js-preview-file', onEmpty: showEmpty, isActive: () => active });
+        },
+    });
 
     $input.on(`change${ns}`, () => {
         uploadFiles($input[0].files);
@@ -504,6 +545,8 @@ export function initUploadPage() {
         });
 
     return () => {
+        active = false;
+        destroyPreview();
         $(document).off(ns);
         $input.off(ns);
         $dropZone.off(ns).removeClass('is-over');

@@ -78,7 +78,7 @@
                             <th scope="row" class="up-row__name">
                                 <div class="up-row__file">
                                     <x-file-icon :extension="$file->extension" />
-                                    <span class="up-row__label" title="{{ $file->original_name }}">{{ $file->original_name }}</span>
+                                    <x-preview-file-button :file="$file" :size="Illuminate\Support\Number::fileSize($file->size_bytes, maxPrecision: 1)" class="up-row__label" />
                                 </div>
                             </th>
                             <td class="up-row__uploaded">

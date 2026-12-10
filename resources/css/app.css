@@ -114,6 +114,8 @@
     --type-docx: #78a9ff;
     /* Success check on the light snackbar (the mockups' value; --success is too light on --inverse). */
     --success-on-inverse: #1d7a46;
+    /* Clock on the light snackbar for a file that expired meanwhile (the preview mockups' value). */
+    --fuse-on-inverse: #b3471b;
 
     --font-sans: "Figtree", "Figtree Fallback", "Segoe UI", system-ui, sans-serif;
 
@@ -370,6 +372,30 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
     /* 44px touch targets. */
     .eph-iconbtn { width: 44px; height: 44px; }
 }
+
+/* ---------- File row preview button (resources/js/file-preview.js) ----------
+   The file name is a real button stretched over its row (`::after`, inset 0; the row is the containing block), so a
+   click anywhere on the row, or Tab + Enter, opens the preview. The row's actions sit above it (z-index 2). No
+   outline: keyboard focus shows as the row's hover background and reveals the actions (files.css, upload.css). */
+.eph-rowbtn {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.eph-rowbtn::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.eph-rowbtn:focus-visible { outline: none; }
+/* Touch: no grey tap flash on top of the row's own pressed background. */
+.eph-rowbtn { -webkit-tap-highlight-color: transparent; }
 
 /* ---------- File icon ---------- */
 .eph-ficon {
@@ -628,6 +654,7 @@ h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
 .eph-snack { display: flex; }
 .eph-snack__icon { flex: none; color: var(--on-inverse); }
 .eph-snack__icon--success { color: var(--success-on-inverse); }
+.eph-snack__icon--fuse { color: var(--fuse-on-inverse); }
 .eph-snack__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* A message quoting a file name stays on one line; only the name is ellipsized (resources/js/app.js showToast). */
 .eph-snack__text--name { display: flex; white-space: nowrap; }

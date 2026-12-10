@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\StoredFile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class FileListTest extends TestCase
@@ -38,6 +39,34 @@ class FileListTest extends TestCase
             ->assertSee('aria-label="Delete report.pdf"', false);
     }
 
+    public function test_the_file_name_is_the_button_that_opens_the_preview(): void
+    {
+        $file = StoredFile::factory()->create([
+            'original_name' => 'Q4 <draft>.pdf',
+            'mime_type' => 'application/pdf',
+            'size_bytes' => 1536 * 1024,
+        ]);
+
+        $html = (string) $this->get(route('files.index'))->assertOk()->getContent();
+
+        $this->assertStringContainsString('<tr data-uuid="'.$file->uuid.'">', $html);
+        $this->assertSame(1, substr_count($html, 'js-preview-file'));
+        $this->assertMatchesRegularExpression('/<button type="button"\s+class="eph-rowbtn js-preview-file files-name__text"/', $html);
+        foreach ([
+            'aria-haspopup="dialog"',
+            'title="Q4 &lt;draft&gt;.pdf"',
+            'data-name="Q4 &lt;draft&gt;.pdf"',
+            'data-mime="application/pdf"',
+            'data-size="1.5 MB"',
+            'data-expires-at="'.$file->expires_at->toIso8601String().'"',
+            'data-content-url="'.route('files.content', $file->uuid).'"',
+            'data-download-url="'.route('files.download', $file->uuid).'"',
+            '>Q4 &lt;draft&gt;.pdf</button>',
+        ] as $attribute) {
+            $this->assertStringContainsString($attribute, $html);
+        }
+    }
+
     public function test_each_row_has_a_lifespan_meter_with_the_countdown(): void
     {
         $this->freezeSecond();
@@ -46,7 +75,8 @@ class FileListTest extends TestCase
         StoredFile::factory()->create(['created_at' => now()->subHours(2)->subMinutes(30)]);
 
         $response = $this->get(route('files.index'))->assertOk();
-        $html = (string) $response->getContent();
+        // The rows only (the layout's preview popup has a meter of its own).
+        $html = Str::between((string) $response->getContent(), '<tbody', '</tbody>');
 
         // One meter in the table column and one in the narrow layout's second line.
         $this->assertSame(2, substr_count($html, 'role="meter"'));

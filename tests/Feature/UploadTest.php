@@ -60,6 +60,7 @@ class UploadTest extends TestCase
                 'created_at' => now()->toIso8601String(),
                 'expires_at' => now()->addMinutes(1440)->toIso8601String(),
                 'download_url' => route('files.download', $file->uuid),
+                'content_url' => route('files.content', $file->uuid),
             ],
         ]);
 

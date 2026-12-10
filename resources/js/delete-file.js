@@ -30,31 +30,93 @@ function isShownIn(element, container) {
     return Boolean(element && container && element.isConnected && container.contains(element));
 }
 
-/** Move focus somewhere sensible before the row (and the focused element in it) disappears. */
-function focusAfterRemoval($row) {
+/**
+ * Move focus somewhere sensible before the row (and the focused element in it) disappears: the same control
+ * (`focusOn`) in the next row, else in the previous one, else the page content.
+ */
+function focusAfterRemoval($row, focusOn) {
     const $next = $row.nextAll('tr:not(.is-removing)').first().length
         ? $row.nextAll('tr:not(.is-removing)').first()
         : $row.prevAll('tr:not(.is-removing)').first();
 
     if ($next.length) {
-        $next.find('.js-delete-file').trigger('focus');
+        $next.find(focusOn).trigger('focus');
     } else {
         $('#content').trigger('focus');
     }
 }
 
 /**
- * The dialog's row left the page while the dialog was open (an upload pushed it out of "Recently uploaded"):
+ * The row left the page before it could be removed (an upload pushed it out of "Recently uploaded"):
  * focus the first row still in that list, or the page content when none is left.
  */
-function focusListOrContent(list) {
+function focusListOrContent(list, focusOn = '.js-delete-file') {
     const $first = isShownIn(list, document.body) ? $(list).children('tr:not(.is-removing)').first() : $();
 
     if ($first.length) {
-        $first.find('.js-delete-file').trigger('focus');
+        $first.find(focusOn).trigger('focus');
     } else {
         $('#content').trigger('focus');
     }
+}
+
+/**
+ * Fade a file row out, collapse it, then drop it. Used after a delete and when a preview finds the file gone.
+ *
+ * `list` is the table body the row was in when the action started. The page may change the list meanwhile
+ * (Upload's "Recently uploaded" drops its oldest row when an upload finishes), so:
+ * - a row that is no longer in that list is already off screen: there is nothing to animate, focus goes to the
+ *   list's first row (or the page content), and it says nothing about whether the list is empty;
+ * - "is the list empty" is read from the live list once the row is gone, never from the removed row.
+ *
+ * @param {JQuery} $row
+ * @param {HTMLElement} list
+ * @param {object} [options]
+ * @param {string} [options.focusOn] the control to focus in the neighbouring row (default: its Delete button)
+ * @param {() => void} [options.onEmpty] once the list is empty
+ * @param {() => boolean} [options.isActive] false once the page that asked is torn down: onEmpty is then skipped
+ */
+export function removeFileRow($row, list, { focusOn = '.js-delete-file', onEmpty = () => {}, isActive = () => true } = {}) {
+    if ($row.hasClass('is-removing')) {
+        return;
+    }
+
+    if (!isShownIn($row[0], list)) {
+        $row.remove();
+        focusListOrContent(list, focusOn);
+
+        return;
+    }
+
+    focusAfterRemoval($row, focusOn);
+
+    const finish = () => {
+        $row.remove();
+
+        if (isActive() && isShownIn(list, document.body) && $(list).children('tr').length === 0) {
+            onEmpty();
+        }
+    };
+
+    $row.addClass('is-removing');
+
+    if (reducedMotion.matches) {
+        finish();
+
+        return;
+    }
+
+    setTimeout(() => {
+        const $cells = $row.children('th, td');
+        $cells.wrapInner('<div class="eph-collapse"></div>');
+        $cells.css('border-bottom-color', 'transparent');
+        $row.css('border-bottom-color', 'transparent');
+        $cells.animate({ paddingTop: 0, paddingBottom: 0, height: 0 }, COLLAPSE_MS);
+        // Rows laid out as grids (narrow "Recently uploaded") have a min-height of their own.
+        $row.animate({ minHeight: 0 }, COLLAPSE_MS);
+        $cells.children('.eph-collapse').slideUp(COLLAPSE_MS);
+        $.when($row.promise(), $cells.promise(), $cells.children('.eph-collapse').promise()).done(finish);
+    }, FADE_MS);
 }
 
 /*
@@ -176,58 +238,6 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
     });
     sheetObserver.observe(dialogEl.querySelector('.modal-content'));
 
-    /**
-     * Fade the row, collapse it, then drop it.
-     *
-     * `list` is the table body the row was in when its dialog opened. The page may change the list while the dialog
-     * is open (Upload's "Recently uploaded" drops its oldest row when an upload finishes), so:
-     * - a row that is no longer in that list is already off screen: there is nothing to animate, focus goes to the
-     *   list's first row (or the page content), and it says nothing about whether the list is empty;
-     * - "is the list empty" is read from the live list once the row is gone, never from the removed row.
-     */
-    function removeRow($row, list) {
-        if ($row.hasClass('is-removing')) {
-            return;
-        }
-
-        if (!isShownIn($row[0], list)) {
-            $row.remove();
-            focusListOrContent(list);
-
-            return;
-        }
-
-        focusAfterRemoval($row);
-
-        const finish = () => {
-            $row.remove();
-
-            if (!destroyed && isShownIn(list, document.body) && $(list).children('tr').length === 0) {
-                onEmpty();
-            }
-        };
-
-        $row.addClass('is-removing');
-
-        if (reducedMotion.matches) {
-            finish();
-
-            return;
-        }
-
-        setTimeout(() => {
-            const $cells = $row.children('th, td');
-            $cells.wrapInner('<div class="eph-collapse"></div>');
-            $cells.css('border-bottom-color', 'transparent');
-            $row.css('border-bottom-color', 'transparent');
-            $cells.animate({ paddingTop: 0, paddingBottom: 0, height: 0 }, COLLAPSE_MS);
-            // Rows laid out as grids (narrow "Recently uploaded") have a min-height of their own.
-            $row.animate({ minHeight: 0 }, COLLAPSE_MS);
-            $cells.children('.eph-collapse').slideUp(COLLAPSE_MS);
-            $.when($row.promise(), $cells.promise(), $cells.children('.eph-collapse').promise()).done(finish);
-        }, FADE_MS);
-    }
-
     function setBusy(value) {
         busy = value;
         $(dialogEl).find('button').prop('disabled', value);
@@ -299,7 +309,7 @@ export function initDeleteDialog({ onDeleted = () => {}, onEmpty = () => {} } = 
         pending = null;
 
         if (outcome === 'removed') {
-            removeRow($row, list);
+            removeFileRow($row, list, { onEmpty, isActive: () => !destroyed });
         } else if ($button.closest('body').length) {
             $button.prop('disabled', false).trigger('focus');
         } else {

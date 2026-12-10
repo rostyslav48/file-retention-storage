@@ -50,7 +50,7 @@
                                 <div class="files-name">
                                     <x-file-icon :extension="$file->extension" />
                                     <div class="files-name__body">
-                                        <span class="files-name__text" title="{{ $file->original_name }}">{{ $file->original_name }}</span>
+                                        <x-preview-file-button :file="$file" :size="$size" class="files-name__text" />
                                         {{-- Second line of the narrow (list) layout; hidden while the table columns show. --}}
                                         <div class="files-name__meta">
                                             <span class="files-name__size">{{ $size }}</span>

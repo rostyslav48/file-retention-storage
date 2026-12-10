@@ -9,4 +9,9 @@ export default defineConfig({
             refresh: true,
         }),
     ],
+    build: {
+        // The pdf.js chunk (~510 kB) only loads when a PDF preview opens (dynamic import in resources/js/preview), so
+        // Vite's 500 kB notice about it is noise. 600 kB still flags a first-load chunk that grows that large.
+        chunkSizeWarningLimit: 600,
+    },
 });

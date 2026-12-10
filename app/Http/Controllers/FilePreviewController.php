@@ -6,6 +6,7 @@ use App\Models\StoredFile;
 use App\Support\ContentDisposition;
 use Aws\Exception\AwsException;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -19,11 +20,20 @@ class FilePreviewController extends Controller
 {
     private const CHUNK_BYTES = 64 * 1024;
 
-    public function __invoke(string $uuid): StreamedResponse
+    public function __invoke(Request $request, string $uuid): StreamedResponse
     {
         $file = StoredFile::active()->where(/** @see StoredFile::$uuid */ 'uuid', $uuid)->firstOrFail();
 
         $disk = Storage::disk(config()->string('files.disk'));
+
+        // HEAD (the preview asks this for files it cannot show, to learn whether they are gone): one existence check
+        // on storage, no object read. Same status codes and headers as the GET.
+        if ($request->isMethod('HEAD')) {
+            $this->assertStored($disk, $file);
+
+            return response()->stream(static function (): void {}, 200, $this->headers($file));
+        }
+
         $stream = $this->openStream($disk, $file);
 
         return response()->stream(function () use ($stream, $file): void {
@@ -41,7 +51,15 @@ class FilePreviewController extends Controller
             } finally {
                 fclose($stream);
             }
-        }, 200, [
+        }, 200, $this->headers($file));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function headers(StoredFile $file): array
+    {
+        return [
             'Content-Type' => $file->mime_type,
             'Content-Length' => (string) $file->size_bytes,
             'Content-Disposition' => ContentDisposition::inline($file),
@@ -49,7 +67,25 @@ class FilePreviewController extends Controller
             'Cache-Control' => 'private, no-store',
             // If the file is opened directly, nothing inside it may run or load anything.
             'Content-Security-Policy' => "sandbox; default-src 'none'",
-        ]);
+        ];
+    }
+
+    /** 404 if the object is missing from storage, 503 if storage cannot tell; both logged as for a GET. */
+    private function assertStored(Filesystem $disk, StoredFile $file): void
+    {
+        try {
+            $missing = ! $disk->exists($file->storageKey());
+        } catch (Throwable $e) {
+            Log::error('Preview could not read from storage.', ['uuid' => $file->uuid, 'exception' => $e]);
+
+            abort(503);
+        }
+
+        if ($missing) {
+            Log::error('Preview object is missing from storage.', ['uuid' => $file->uuid]);
+
+            abort(404);
+        }
     }
 
     /**

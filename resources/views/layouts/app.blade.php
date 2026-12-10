@@ -91,8 +91,12 @@
 
     @include('layouts.partials.upload-panel')
 
-    {{-- Use window.showToast(message, variant, { name, detail }) to add a snackbar (resources/js/app.js).
+    {{-- Use window.showToast(message, variant, { name, detail, icon }) to add a snackbar (resources/js/app.js).
          Permanent, so a snackbar stays up while the user moves to another page. --}}
     <div id="toast-container" class="eph-toasts" aria-live="polite" data-turbo-permanent></div>
+
+    {{-- File preview popup (resources/js/preview). Not permanent: each page's script binds it after every render and
+         unbinds it (closing it) before the next one, see resources/js/file-preview.js. --}}
+    <x-preview-dialog />
 </body>
 </html>

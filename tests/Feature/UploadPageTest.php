@@ -116,6 +116,20 @@ class UploadPageTest extends TestCase
             ->assertSee('href="'.route('files.index').'"', false);
     }
 
+    public function test_a_recent_row_name_opens_the_preview(): void
+    {
+        $file = StoredFile::factory()->docx()->create(['original_name' => 'Contract.docx', 'size_bytes' => 325_632]);
+
+        $this->get(route('upload'))
+            ->assertSee('class="eph-rowbtn js-preview-file up-row__label"', false)
+            ->assertSee('data-mime="'.$file->mime_type.'"', false)
+            ->assertSee('data-size="318 KB"', false)
+            ->assertSee('data-expires-at="'.$file->expires_at->toIso8601String().'"', false)
+            ->assertSee('data-content-url="'.route('files.content', $file->uuid).'"', false)
+            ->assertSee('data-download-url="'.route('files.download', $file->uuid).'"', false)
+            ->assertSee('>Contract.docx</button>', false);
+    }
+
     public function test_a_recent_row_can_be_deleted_through_the_shared_dialog(): void
     {
         $file = StoredFile::factory()->create(['original_name' => 'Report <final>.pdf']);

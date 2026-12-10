@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\StoredFile;
+use App\Support\ContentDisposition;
 use Database\Factories\StoredFileFactory;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -205,6 +206,69 @@ class FilePreviewTest extends TestCase
 
         $this->assertSame($size, $sent);
         $this->assertLessThan(1024 * 1024, $peak, "Peak grew by {$peak} bytes while streaming {$size} bytes.");
+    }
+
+    /**
+     * HEAD is how the preview checks a file it cannot show (DOCX): the same headers, no body, no object read.
+     */
+    public function test_head_checks_existence_without_reading_the_object(): void
+    {
+        $file = StoredFile::factory()->docx()->create(['original_name' => 'Contract.docx', 'size_bytes' => 1234]);
+        $disk = Mockery::mock(Filesystem::class, function (MockInterface $disk) use ($file): void {
+            $disk->shouldReceive('exists')->once()->with($file->storageKey())->andReturnTrue();
+            $disk->shouldNotReceive('readStream');
+        });
+        Storage::set('s3', $disk);
+
+        $response = $this->call('HEAD', route('files.content', $file->uuid))->assertOk();
+
+        $response->assertHeader('Content-Type', $file->mime_type);
+        $response->assertHeader('Content-Length', '1234');
+        $response->assertHeader('Content-Disposition', ContentDisposition::inline($file));
+        $response->assertHeader('X-Content-Type-Options', 'nosniff');
+        $response->assertHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+        $this->assertCacheControl($response);
+        $this->assertSame('', $response->streamedContent());
+    }
+
+    public function test_head_for_a_missing_object_is_not_found_and_logged(): void
+    {
+        $log = Log::spy();
+        $file = StoredFile::factory()->docx()->create();
+
+        $this->call('HEAD', route('files.content', $file->uuid))->assertNotFound();
+
+        $log->shouldHaveReceived('error')->once()->withArgs(
+            fn (string $message, array $context): bool => str_contains($message, 'missing') && $context['uuid'] === $file->uuid,
+        );
+    }
+
+    public function test_head_for_a_deleted_or_expired_file_is_not_found(): void
+    {
+        $deleted = $this->storedFile('PK', [], fn ($factory) => $factory->docx()->deleted());
+        $expired = $this->storedFile('PK', [], fn ($factory) => $factory->docx()->expired());
+
+        $this->call('HEAD', route('files.content', $deleted->uuid))->assertNotFound();
+        $this->call('HEAD', route('files.content', $expired->uuid))->assertNotFound();
+    }
+
+    public function test_head_during_a_storage_outage_answers_503_and_is_logged(): void
+    {
+        $log = Log::spy();
+        $file = StoredFile::factory()->docx()->create();
+        $disk = Mockery::mock(Filesystem::class, function (MockInterface $disk): void {
+            $disk->shouldReceive('exists')->once()->andThrow(new \RuntimeException('Connection refused'));
+            $disk->shouldNotReceive('readStream');
+        });
+        Storage::set('s3', $disk);
+
+        $response = $this->call('HEAD', route('files.content', $file->uuid))->assertStatus(503);
+
+        $this->assertLeaksNothing($response, $file);
+        $log->shouldHaveReceived('error')->once()->withArgs(
+            fn (string $message, array $context): bool => $context['uuid'] === $file->uuid
+                && $context['exception'] instanceof \RuntimeException,
+        );
     }
 
     /**

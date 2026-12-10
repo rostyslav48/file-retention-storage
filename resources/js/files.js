@@ -1,7 +1,8 @@
-// My files page: the shared delete flow, plus this page's file count, pager and reload of an emptied page.
+// My files page: the shared delete flow and preview, plus this page's file count, pager and reload of an emptied page.
 import * as Turbo from '@hotwired/turbo';
 import $ from 'jquery';
-import { initDeleteDialog } from './delete-file';
+import { initDeleteDialog, removeFileRow } from './delete-file';
+import { initFilePreview } from './file-preview';
 import '../css/files.css';
 
 // Long enough to read the snackbar before the emptied page is reloaded.
@@ -28,17 +29,32 @@ function decrementTotals() {
  */
 export function initFilesPage() {
     let reloadTimer = null;
+    let active = true;
 
-    const destroyDeleteDialog = initDeleteDialog({
-        onDeleted: decrementTotals,
-        // The server redirects a page past the end to the last page, so an emptied page 2 lands on page 1.
-        onEmpty: () => {
-            reloadTimer = setTimeout(() => Turbo.visit(window.location.href, { action: 'replace' }), RELOAD_DELAY_MS);
+    // The server redirects a page past the end to the last page, so an emptied page 2 lands on page 1.
+    const reloadEmptiedPage = () => {
+        reloadTimer = setTimeout(() => Turbo.visit(window.location.href, { action: 'replace' }), RELOAD_DELAY_MS);
+    };
+
+    const destroyDeleteDialog = initDeleteDialog({ onDeleted: decrementTotals, onEmpty: reloadEmptiedPage });
+
+    // The preview found the file expired or deleted meanwhile: drop its row as a delete would.
+    const destroyPreview = initFilePreview({
+        onGone: ($row) => {
+            window.Ephemera.adjustActiveFileCount(-1);
+            decrementTotals();
+            removeFileRow($row, $row.parent()[0], {
+                focusOn: '.js-preview-file',
+                onEmpty: reloadEmptiedPage,
+                isActive: () => active,
+            });
         },
     });
 
     return () => {
+        active = false;
         clearTimeout(reloadTimer);
+        destroyPreview();
 
         return destroyDeleteDialog();
     };

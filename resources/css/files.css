@@ -56,6 +56,8 @@
     color: var(--text-muted);
 }
 .files-table tbody tr:last-child > * { border-bottom: 0; }
+/* A row is the containing block of its stretched name button (.eph-rowbtn): click anywhere to preview. */
+.files-table tbody tr { position: relative; }
 .files-table tbody tr > * { transition: background-color var(--ease-standard); }
 .files-table tbody tr:hover > *,
 .files-table tbody tr:focus-within > * { background: var(--surface-2); }
@@ -79,7 +81,15 @@
 .files-name__text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-name__meta { display: none; }
 
-.files-actions { display: inline-flex; white-space: nowrap; opacity: 0; transition: opacity var(--ease-standard); }
+/* Above the stretched name button, so Download and Delete keep their own action. */
+.files-actions {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity var(--ease-standard);
+}
 .files-table tbody tr:hover .files-actions,
 .files-table tbody tr:focus-within .files-actions { opacity: 1; }
 
@@ -112,6 +122,9 @@
     .files-table tbody th.files-table__name { padding-right: var(--space-2); }
     .files-table tbody tr:hover > *,
     .files-table tbody tr:focus-within > * { background: none; }
+    /* No hover look on the list, but keyboard focus on the name and a press (tap) still show on the row. */
+    .files-table tbody tr:has(.eph-rowbtn:focus-visible) > * { background: var(--surface-2); }
+    .files-table tbody tr:active:not(:has(.files-actions:active)) > * { background: var(--surface-3); }
 
     .files-name .eph-ficon { width: 28px; height: 28px; }
     .files-name__meta {

@@ -12,10 +12,12 @@
 |   reads (`stream_reads` on), so it is set for safety, not relied upon.
 | A 10 MB object (the upload limit) moves in well under a second on the Docker
 | network, so 20 s leaves wide headroom while still failing fast.
-| Retries multiply the wait: the worst case is about max_attempts x (connect +
-| timeout) = 2 x (5 + 20) = 50 s with the defaults, under nginx's 60 s, so the
-| user sees the app's own error instead of a gateway timeout. The SDK's own
-| default is 3 attempts.
+| cURL's `timeout` already includes the time to connect, so one attempt takes at
+| most `timeout`, and retries multiply that: the worst case is about
+| max_attempts x timeout = 2 x 20 = 40 s with the defaults, under nginx's 60 s,
+| so the user sees the app's own error instead of a gateway timeout. The SDK's
+| own default is 3 attempts. For a remote S3 over a slow link, raise AWS_TIMEOUT
+| (a 10 MB object must fit in it) and keep attempts x timeout under nginx's 60 s.
 | Presigned download URLs are signed locally and never contact storage.
 */
 $s3Http = [

@@ -54,6 +54,10 @@ class LayoutTest extends TestCase
             $this->assertSame(1, substr_count($html, 'id="upload-panel"'));
             // The skip link keeps the browser's own focus move.
             $this->assertStringContainsString('href="#content" data-turbo="false"', $html);
+            // One preview popup, outside <main>, re-bound by the page script after each visit (not permanent).
+            $this->assertSame(1, substr_count($html, 'id="preview-dialog"'));
+            $this->assertGreaterThan(strpos($html, '</main>'), strpos($html, 'id="preview-dialog"'));
+            $this->assertDoesNotMatchRegularExpression('/<dialog[^>]*id="preview-dialog"[^>]*data-turbo-permanent/', $html);
         }
     }
 

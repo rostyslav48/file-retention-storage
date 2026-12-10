@@ -50,6 +50,7 @@ class UploadController extends Controller
                 'created_at' => $file->created_at->toIso8601String(),
                 'expires_at' => $file->expires_at->toIso8601String(),
                 'download_url' => route('files.download', $file->uuid),
+                'content_url' => route('files.content', $file->uuid),
             ],
         ], 201);
     }
