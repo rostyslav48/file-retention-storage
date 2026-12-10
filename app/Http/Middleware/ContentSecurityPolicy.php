@@ -11,10 +11,12 @@ use Symfony\Component\HttpFoundation\Response;
  * or be framed.
  *
  * - Scripts, styles, fonts, images, fetches and workers come from the app's own origin (the Vite build).
- * - `style-src 'unsafe-inline'`: style attributes (lifespan meter width, the preview's sizes and zoom) and Turbo's
- *   progress-bar <style>.
- * - `img-src data: blob:` and `font-src data:`: Bootstrap's inline SVG icons and the fonts pdf.js builds from a PDF's
- *   embedded font data.
+ * - `style-src 'unsafe-inline'`: style attributes (lifespan meter width, the preview's sizes and zoom), Turbo's
+ *   progress-bar <style> and the <style> elements docx-preview writes for a Word document.
+ * - `img-src data: blob:` and `font-src data:`: Bootstrap's inline SVG icons, the fonts pdf.js builds from a PDF's
+ *   embedded font data, and a Word document's own images and fonts (docx-preview turns them into data: URLs).
+ * - The Word preview does not filter the CSS in a document: this policy is what stops it loading anything from
+ *   another origin (an image or font url(), an @import).
  * - `worker-src blob:`: pdf.js may start its worker from a blob: URL.
  *
  * Registered with `prepend()` in bootstrap/app.php, so it is the outermost global middleware: responses made by other

@@ -28,6 +28,12 @@
         </button>
     </header>
 
+    <p class="pv-notice" data-preview-notice hidden>
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+        <span class="pv-desktop-only">Simplified preview. The layout may differ from Word, so download the file for the original.</span>
+        <span class="pv-mobile-only">Simplified preview. Download the file for the original layout.</span>
+    </p>
+
     <div class="pv-viewer">
         <div class="pv-scroller" data-preview-scroller tabindex="0" aria-label="Document pages">
             <div class="pv-pages" data-preview-pages></div>
@@ -44,13 +50,9 @@
         <div class="pv-error" data-preview-error role="alert" hidden>
             <span class="pv-error__icon"><i class="bi bi-eye-slash" aria-hidden="true"></i></span>
             <h3 class="pv-error__title">Preview not available</h3>
-            <p class="pv-error__text" data-preview-error-text>
+            <p class="pv-error__text">
                 This file can't be shown here. You can still download it and open it on your
                 <span class="pv-desktop-only">device.</span><span class="pv-mobile-only">phone.</span>
-            </p>
-            {{-- Word files have no preview yet: the script shows this instead of the text above. --}}
-            <p class="pv-error__text" data-preview-error-word hidden>
-                Preview isn't available for Word files yet. Download the file to open it.
             </p>
             <a class="eph-btn eph-btn--primary pv-error__download" href="#" data-preview-download data-turbo="false">
                 <i class="bi bi-download" aria-hidden="true"></i>

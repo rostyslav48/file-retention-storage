@@ -209,7 +209,7 @@ class FilePreviewTest extends TestCase
     }
 
     /**
-     * HEAD is how the preview checks a file it cannot show (DOCX): the same headers, no body, no object read.
+     * HEAD is how the preview checks a file whose type it cannot show: the same headers, no body, no object read.
      */
     public function test_head_checks_existence_without_reading_the_object(): void
     {

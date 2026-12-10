@@ -1,5 +1,5 @@
-// File preview popup (<x-preview-dialog>): PDF via pdf.js, loaded on first use. Word (DOCX) files have no preview yet:
-// the popup shows its "Preview not available" state with the Word wording, and no document library or file bytes load.
+// File preview popup (<x-preview-dialog>): PDF via pdf.js, DOCX via docx-preview (a simplified layout, with a notice
+// saying so), each loaded with import() on its first use.
 //
 //   import { initPreview, teardownPreview } from './preview';
 //   initPreview();                       // on page load / turbo:load
@@ -8,7 +8,7 @@
 //
 // A 404 from the content URL means the file expired or was deleted meanwhile: the popup closes, focus goes back to the
 // trigger, and `ephemera:preview-gone` ({ uuid, name, trigger }) is dispatched on document (and `onGone` is called) so
-// the page can drop the row and show its snackbar. For a file without a preview, a HEAD to the content URL (one
+// the page can drop the row and show its snackbar. For a type without a preview, a HEAD to the content URL (one
 // database lookup and one storage existence check on the server, no bytes) finds the same 404. This module never touches
 // the page's rows.
 import '../../css/preview.css';
@@ -23,14 +23,17 @@ const METER_REFRESH_MS = 60 * 1000;
 // A4 portrait, for the loading skeleton before the real page size is known.
 const SKELETON_RATIO = Math.SQRT2;
 
-const loadPdfRenderer = () => import('./pdf').then((module) => module.createPdfRenderer);
+const loaders = {
+    pdf: () => import('./pdf').then((module) => module.createPdfRenderer),
+    docx: () => import('./docx').then((module) => module.createDocxRenderer),
+};
 
 class GoneError extends Error {}
 
-/** The file is there, but this type has no preview (yet). */
+/** The file is there, but this type has no preview. */
 class NoPreviewError extends Error {}
 
-/** 'pdf', 'docx' or null, from the stored MIME type. Only 'pdf' has a preview; 'docx' picks the header icon and the wording. */
+/** 'pdf', 'docx' or null (no preview), from the stored MIME type. */
 function kindOf(mime) {
     const type = String(mime ?? '').toLowerCase();
     if (type === 'application/pdf') {
@@ -60,13 +63,12 @@ function query(dialog) {
         expiry: one('expiry'),
         downloads: [...dialog.querySelectorAll('[data-preview-download]')],
         close: one('close'),
+        notice: one('notice'),
         scroller: one('scroller'),
         pages: one('pages'),
         loading: one('loading'),
         loadingText: one('loading-text'),
         error: one('error'),
-        errorText: one('error-text'),
-        errorWord: one('error-word'),
         pill: one('pill'),
         prev: one('prev'),
         next: one('next'),
@@ -100,9 +102,7 @@ function renderHeader(s) {
         link.href = s.downloadUrl;
         link.setAttribute('aria-label', `Download ${s.name}`);
     });
-    // The error state's wording: Word files get "not available yet", anything else the generic text.
-    ui.errorText.hidden = s.kind === 'docx';
-    ui.errorWord.hidden = s.kind !== 'docx';
+    ui.notice.hidden = s.kind !== 'docx';
     refreshMeter(s);
 }
 
@@ -352,6 +352,7 @@ function resetDialog() {
     ui.pages.replaceChildren();
     ui.pages.style.transform = '';
     ui.scroller.scrollTo(0, 0);
+    ui.notice.hidden = true;
     ui.downloads.forEach((link) => link.setAttribute('href', '#'));
     setState('idle');
 }
@@ -402,14 +403,14 @@ async function requestContent(s, method) {
 }
 
 async function load(s) {
-    if (s.kind !== 'pdf') {
+    if (!s.kind) {
         // No preview for this type: still find out whether the file is gone, so the row goes away as it would for a PDF.
         await requestContent(s, 'HEAD');
         throw new NoPreviewError();
     }
 
     // Library and bytes in parallel; a failed library load must not hide a 404.
-    const library = loadPdfRenderer();
+    const library = loaders[s.kind]();
     library.catch(() => {});
     const data = await (await requestContent(s, 'GET')).arrayBuffer();
     const create = await library;
@@ -441,7 +442,7 @@ async function load(s) {
  * @param {object} file
  * @param {string} file.uuid
  * @param {string} file.name original file name
- * @param {string} file.mime stored MIME type: application/pdf previews; the DOCX type shows "not available yet"
+ * @param {string} file.mime stored MIME type: application/pdf or the DOCX type preview; any other shows the error state
  * @param {string} file.sizeLabel e.g. "2.4 MB"
  * @param {string} file.expiresAt ISO-8601
  * @param {string} file.contentUrl GET /files/{uuid}/content
@@ -492,7 +493,7 @@ export function openPreview(file) {
     }
     ui.close.focus();
     setState('loading');
-    if (s.kind === 'pdf') {
+    if (s.kind) {
         showSkeleton();
     }
 
@@ -510,6 +511,7 @@ export function openPreview(file) {
         }
         endSession(s);
         ui.pages.replaceChildren();
+        ui.notice.hidden = true;
         setState('error');
     });
 }
@@ -539,7 +541,7 @@ function trapTab(event) {
 
 function onResize() {
     const s = session;
-    if (s?.kind === 'pdf' && !s.ready && ui.dialog.dataset.state === 'loading') {
+    if (s?.kind && !s.ready && ui.dialog.dataset.state === 'loading') {
         showSkeleton();
     }
     if (!s?.ready) {
