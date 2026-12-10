@@ -11,6 +11,10 @@ use App\Services\FileDeletedMessageBuilder;
  *
  * Synchronous on purpose: the message (and its `message_id`) is built once, at deletion time,
  * and the job stored on the database queue carries it through every retry.
+ *
+ * The job has no `->afterCommit()` on purpose: FileDeleted is ShouldDispatchAfterCommit, so this
+ * listener only runs once the outermost transaction has committed. Keep the event after-commit;
+ * do not move that guarantee onto the job.
  */
 class QueueFileDeletedNotification
 {
