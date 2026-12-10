@@ -22,7 +22,8 @@ function isScriptUrl(value) {
 
 /**
  * Remove what could run script from docx-preview's output: script, frame, plugin, link, meta and base elements,
- * on* attributes, and javascript:/vbscript: URLs. Returns the top-level nodes that are left.
+ * on* attributes, and javascript:/vbscript: URLs. Links left get target="_blank" rel="noopener noreferrer", except
+ * "#bookmark" ones. Returns the top-level nodes that are left.
  *
  * @param {Node[]} nodes
  * @returns {Node[]}
@@ -41,6 +42,11 @@ export function sanitize(nodes) {
                 el.removeAttribute(name);
             }
         });
+        // Document links open in a new tab instead of leaving the app; "#bookmark" links stay as docx-preview made them.
+        if (el.matches('a[href]:not([href^="#"])')) {
+            el.setAttribute('target', '_blank');
+            el.setAttribute('rel', 'noopener noreferrer');
+        }
     });
 
     return nodes.filter((node) => node.nodeType !== Node.ELEMENT_NODE || !node.matches(REMOVE));
